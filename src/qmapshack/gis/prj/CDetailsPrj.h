@@ -19,23 +19,16 @@
 #ifndef CDETAILSPRJ_H
 #define CDETAILSPRJ_H
 
-#include <QMutex>
-#include <QPointer>
 #include <QWidget>
 
 #include "gis/trk/CGisItemTrk.h"
 #include "ui_IDetailsPrj.h"
 
 class CDetailsPrj;
+class CDiaryTiles;
 class IGisProject;
 class CGisItemTrk;
-class CGisItemWpt;
-class CGisItemOvlArea;
-class CGisItemRte;
-class CProgressDialog;
 class QTimer;
-
-struct wpt_info_t;
 
 class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
   Q_OBJECT
@@ -50,59 +43,83 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
 
  protected:
   void changeEvent(QEvent* e) override;
+  void hideEvent(QHideEvent* e) override;
+  void showEvent(QShowEvent* e) override;
   void resizeEvent(QResizeEvent* e) override;
 
  private slots:
-  void slotLinkActivated(const QString& link);
   void slotLinkActivated(const QUrl& url);
   void slotPrint();
-  void slotLock(bool on);
-  void slotSortMode(int idx);
+  void slotReadOnly(bool on);
+  void slotPartsChanged();
+  void slotSelectSetup(int idx);
+  void slotSaveSetup();
+  void slotSaveSetupAs();
+  void slotRenameSetup();
+  void slotDeleteSetup();
+  void slotResetSetup();
   void slotSetupGui();
-  void slotSetScrollbar();
 
  private:
-  void addIcon(QTextTable* table, int col, int row, const QPixmap& icon, const QString& key, bool isReadOnly,
-               bool printable);
-  void getTrackProfile(CGisItemTrk* trk, const CTrackData::trkpt_t* pTrkpt, QImage& image);
-  void getTrackOverview(CGisItemTrk* trk, const CTrackData::trkpt_t* pTrkpt, QImage& image);
-  void draw(QTextDocument& doc, bool printable);
-  void drawInfo(QTextCursor& cursor, bool isReadOnly);
-  void drawTrackSummary(QTextCursor& cursor, const QList<CGisItemTrk*> trks, bool);
-  void drawWaypointSummary(QTextCursor& cursor, const QList<CGisItemWpt*> wpts, bool);
-  void drawByGroup(QTextCursor& cursor, QList<CGisItemTrk*>& trks, QList<CGisItemWpt*>& wpts, CProgressDialog& progress,
-                   int& n, bool printable);
-  void drawByTrack(QTextCursor& cursor, QList<CGisItemTrk*>& trks, QList<CGisItemWpt*>& wpts, CProgressDialog& progress,
-                   int& n, bool printable);
-  void drawByDetails(QTextCursor& cursor, QList<CGisItemTrk*>& trks, QList<CGisItemWpt*>& wpts,
-                     CProgressDialog& progress, int& n, bool printable);
-  void drawArea(QTextCursor& cursor, QList<CGisItemOvlArea*>& areas, CProgressDialog& progress, int& n, bool printable);
-  void drawRoute(QTextCursor& cursor, QList<CGisItemRte*>& rtes, CProgressDialog& progress, int& n, bool printable);
+  /** @param what  the path of the link: name, keywords, description or links */
+  void editProject(const QString& what);
+  /** @param what  the path of the link: description, comment, links or edit for all details */
+  void editItem(IGisItem& item, const QString& what);
 
-  QList<wpt_info_t> getWptInfo(const CGisItemTrk& trk) const;
-  QString getNameAndTime(const wpt_info_t& info, const CGisItemTrk& trk) const;
-  QString getStatistics(const wpt_info_t& info) const;
-  QImage getImage(const wpt_info_t& info) const;
+  /** @brief A part of the page and the checkable widget that switches it */
+  struct part_t {
+    QString id;
+    QWidget* widget;
+  };
 
-  enum eTblCol1 { eSym1, eInfo1, eComment1, eMax1 };
-  enum eTblCol2 { eSym2, eInfo2, eData2, eComment2, eMax2 };
+  /** @brief A named selection of parts */
+  struct setup_t {
+    /// stored in the project
+    qint32 id;
+    QString name;
+    QString parts;
+  };
+
+  /** @brief The built-in setups with their default parts */
+  static QList<setup_t> fixedSetups();
+  static QList<setup_t> loadUserSetups();
+  static void saveUserSetups(const QList<setup_t>& setups);
+  /** @brief The id is a checksum of the name */
+  static setup_t userSetup(const QString& name, const QString& parts);
+
+  /** @brief Place the groups of the contents in one row, or in two if the page is narrow */
+  void arrangeContents();
+  /** @brief Save a new or changed setup and select it */
+  void saveSetup(const setup_t& setup);
+  /** @brief Fill the combo box and select the setup with the id */
+  void listSetups(qint32 id);
+  /** @brief Mark the selected setup if the selection of parts differs */
+  void markSetup();
+  const setup_t& currentSetup() const { return setups[comboSetup->currentIndex()]; }
+  bool isUserSetup() const;
+  /** @brief True if the switches differ from the selected setup */
+  bool isSetupChanged() const;
+  /** @brief The setup stored in the project */
+  qint32 projectSetup() const;
+  void storeSetup();
+  /** @return an empty string if cancelled or if a fixed setup has the name */
+  QString askSetupName(const QString& title);
+  QString selectedParts() const;
+  void selectParts(const QString& ids);
+  /** @brief Waypoints are only found along the tracks with the correlation */
+  void askForCorrelation();
 
   IGisProject& prj;
-  QTextFrameFormat fmtFrameStandard;
-  QTextFrameFormat fmtFrameTrackSummary;
-  QTextCharFormat fmtCharStandard;
-  QTextBlockFormat fmtBlockStandard;
-  QTextFrameFormat fmtFrameRoot;
-  QTextTableFormat fmtTableStandard;
-  QTextTableFormat fmtTableHidden;
-  QTextTableFormat fmtTableInfo;
-  QTextCharFormat fmtCharHeader;
+  CDiaryTiles* tiles;
 
-  int scrollVal = 0;
+  QList<part_t> parts;
+  // in the order of the combo box
+  QList<setup_t> setups;
 
   QTimer* timerUpdateTime;
 
-  QMutex mutex;
+  // the items on the page: all, some or none open
+  Qt::CheckState expanded = Qt::Unchecked;
 };
 
 #endif  // CDETAILSPRJ_H

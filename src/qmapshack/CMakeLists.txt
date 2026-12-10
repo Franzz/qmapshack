@@ -19,6 +19,7 @@ set( SRCS
     canvas/CCanvas.cpp
     canvas/CCanvasSetup.cpp
     canvas/CCanvasSelect.cpp
+    canvas/CMapInfoBox.cpp
     canvas/IDrawContext.cpp
     canvas/IDrawObject.cpp
     dem/CDemDraw.cpp
@@ -78,6 +79,9 @@ set( SRCS
     gis/ovl/CGisItemOvlArea.cpp
     gis/ovl/CScrOptOvlArea.cpp
     gis/prj/CDetailsPrj.cpp
+    gis/prj/CDiaryData.cpp
+    gis/prj/CDiaryTiles.cpp
+    gis/prj/CDiaryView.cpp
     gis/prj/IGisProject.cpp
     gis/qlb/CQlbProject.cpp
     gis/qms/CQmsProject.cpp
@@ -191,6 +195,7 @@ set( SRCS
     helpers/COverviewAdvisory.cpp
     helpers/CGdalZip.cpp
     helpers/CFolderWatcher.cpp
+    helpers/CFolderProbe.cpp
     helpers/CInputDialog.cpp
     helpers/CLimit.cpp
     helpers/CLinksDialog.cpp
@@ -215,6 +220,7 @@ set( SRCS
     helpers/CWptIconManager.cpp
     main.cpp
     map/CMapDraw.cpp
+    map/CMapExportImgDialog.cpp
     map/CMapGEMF.cpp
     map/CMapIMG.cpp
     map/CMapItem.cpp
@@ -232,6 +238,11 @@ set( SRCS
     map/IMapOnline.cpp
     map/IMapProp.cpp
     map/cache/CDiskCache.cpp
+    map/garmin/CGarminImg.cpp
+    map/garmin/CGarminMarine.cpp
+    map/garmin/CGarminPlaces.cpp
+    map/garmin/CMarineSymbol.cpp
+    map/garmin/CPoiSymbol.cpp
     map/garmin/CGarminPoint.cpp
     map/garmin/CGarminPolygon.cpp
     map/garmin/CGarminStrTbl6.cpp
@@ -369,6 +380,7 @@ set( SRCS
     ../common/gis/proj_x.cpp
     ../common/shell/CShell.cpp
     ../common/shell/CShellCmd.cpp
+    ../common/export/CToolExportImg.cpp
     ../common/theme/CQmsStyle.cpp
     ../common/theme/CUiTheme.cpp
     ../common/svgticon/CSvgtIcon.cpp
@@ -429,6 +441,7 @@ set( HDRS
     canvas/CCanvas.h
     canvas/CCanvasSetup.h
     canvas/CCanvasSelect.h
+    canvas/CMapInfoBox.h
     canvas/IDrawContext.h
     canvas/IDrawObject.h
     dem/CDemDraw.h
@@ -488,6 +501,9 @@ set( HDRS
     gis/ovl/CGisItemOvlArea.h
     gis/ovl/CScrOptOvlArea.h
     gis/prj/CDetailsPrj.h
+    gis/prj/CDiaryData.h
+    gis/prj/CDiaryTiles.h
+    gis/prj/CDiaryView.h
     gis/prj/IGisProject.h
     gis/qlb/CQlbProject.h
     gis/qms/CQmsProject.h
@@ -600,6 +616,7 @@ set( HDRS
     helpers/COverviewAdvisory.h
     helpers/CGdalZip.h
     helpers/CFolderWatcher.h
+    helpers/CFolderProbe.h
     gis/search/CSearch.h
     helpers/CInputDialog.h
     helpers/CLimit.h
@@ -631,6 +648,7 @@ set( HDRS
     helpers/Tristate.h
     map/Blend2dUtil.h
     map/CMapDraw.h
+    map/CMapExportImgDialog.h
     map/CMapGEMF.h
     map/CMapIMG.h
     map/CMapItem.h
@@ -650,6 +668,11 @@ set( HDRS
     map/IMapProp.h
     map/IMapPropSetup.h
     map/cache/CDiskCache.h
+    map/garmin/CGarminImg.h
+    map/garmin/CGarminMarine.h
+    map/garmin/CGarminPlaces.h
+    map/garmin/CMarineSymbol.h
+    map/garmin/CPoiSymbol.h
     map/garmin/CGarminPoint.h
     map/garmin/CGarminPolygon.h
     map/garmin/CGarminStrTbl6.h
@@ -789,6 +812,7 @@ set( HDRS
     ../common/gis/proj_x.h
     ../common/shell/CShell.h
     ../common/shell/CShellCmd.h
+    ../common/export/CToolExportImg.h
     ../common/theme/CQmsStyle.h
     ../common/theme/CUiTheme.h
     ../common/svgticon/CSvgtIcon.h
@@ -929,6 +953,7 @@ set( UIS
     helpers/IToolBarSetupDialog.ui
     helpers/IVrtAdvisoryDialog.ui
     helpers/IWptIconDialog.ui
+    map/IMapExportImgDialog.ui
     map/IMapList.ui
     map/IMapPathSetup.ui
     map/IMapPropSetup.ui
@@ -967,10 +992,12 @@ set( UIS
     widgets/ITemplateWidget.ui
     widgets/ITextEditWidget.ui
     widgets/ITextEditWidgetSelMenu.ui
+    ../common/export/IToolExportImg.ui
 )
 
 set( RCS
     resources.qrc
+    ../icons/garmin-poi/garmin-poi.qrc
 )
 
 # Separate, so a user's binary carries no fonts or icons only a documentation run loads.
@@ -1184,7 +1211,7 @@ target_link_libraries(${APPLICATION_NAME} PRIVATE
     svgticonengine
     Qt6::Widgets
     Qt6::Concurrent
-    # Nothing includes a QtSvg header: QIcon(":/x.svg") is served by the qsvg image plugin and
+    # CPoiSymbol renders through QSvgRenderer; QIcon(":/x.svg") is served by the qsvg image plugin and
     # the qsvgicon icon engine, both loaded at runtime. Linking the module is what makes
     # windeployqt/macdeployqt detect and ship those plugins. Linux distros package them anyway.
     # Drop the link and both plugins go missing: icons render blank. The failure that actually
@@ -1244,4 +1271,5 @@ endif()
 ###############################################################################################
 if(BUILD_TESTING)
     add_subdirectory(gis/trk/surface/test)
+    add_subdirectory(map/garmin/test)
 endif()

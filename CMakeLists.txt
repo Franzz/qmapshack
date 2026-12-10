@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.20.0)
 # Define project name and version tags
 ###############################################################################################
 # this is not only the QMS version it will be the package version, too.
-project(QMapShack VERSION 1.22.0 LANGUAGES CXX C)
+project(QMapShack VERSION 1.23.0 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # CMAKE_CXX_EXTENSIONS is left at its default ON: the UNIX warning set asks for -fms-extensions,
@@ -338,6 +338,7 @@ if(BUILD_QMAPTOOL)
 add_subdirectory(src/qmaptool)
 add_subdirectory(src/qmt_rgb2pct)
 add_subdirectory(src/qmt_map2jnx)
+add_subdirectory(src/qmt_map2img)
 endif(BUILD_QMAPTOOL)
 
 ###############################################################################################
@@ -377,6 +378,7 @@ if(BUILD_QMAPTOOL)
     install( DIRECTORY    src/icons/qmaptool/hicolor        DESTINATION     ${ICON_INSTALL_DIR} )
     install( FILES        qmaptool.1                        DESTINATION     ${MAN_INSTALL_DIR}/man1  )
     install( FILES        qmt_map2jnx.1                     DESTINATION     ${MAN_INSTALL_DIR}/man1  )
+    install( FILES        qmt_map2img.1                     DESTINATION     ${MAN_INSTALL_DIR}/man1  )
     install( FILES        qmt_rgb2pct.1                     DESTINATION     ${MAN_INSTALL_DIR}/man1  )
     install( FILES        src/qmaptool/doc/QMTHelp.qhc     DESTINATION     ${HTML_INSTALL_DIR})
     install( FILES        src/qmaptool/doc/QMTHelp.qch     DESTINATION     ${HTML_INSTALL_DIR})

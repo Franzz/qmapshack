@@ -84,6 +84,7 @@
 #include "gis/CGisListWks.h"
 #include "gis/CGisWorkspace.h"
 #include "gis/CWksItemDelegate.h"
+#include "gis/GeoMath.h"
 #include "gis/IDBItem.h"
 #include "gis/IWksItem.h"
 #include "gis/proj_x.h"
@@ -1794,6 +1795,17 @@ void checkMap(CHarness& h) {
       dock->setFloating(false);
     }
   }
+
+  {
+    // 5 km east of 179.99°E and west of 179.99°W, at 17°S: 0.047° of longitude, 0.037° beyond 180°
+    const QPointF& east =
+        GPS_Math_Wpt_Projection(QPointF(179.99, -17) * DEG_TO_RAD, 5000, 90 * DEG_TO_RAD) * RAD_TO_DEG;
+    const QPointF& west =
+        GPS_Math_Wpt_Projection(QPointF(-179.99, -17) * DEG_TO_RAD, 5000, -90 * DEG_TO_RAD) * RAD_TO_DEG;
+    verdict("a point projected across 180° lies within ±180° on the other side",
+            qAbs(east.x() + 179.963) < 0.001 && qAbs(west.x() - 179.963) < 0.001,
+            QString("east %1°, west %2°").arg(east.x(), 0, 'f', 4).arg(west.x(), 0, 'f', 4));
+  }
 }
 
 /** The plot and the icon grid. */
@@ -2300,6 +2312,22 @@ void checkMapPois(CHarness& h) {
       QSet<IPoiItem> pois;
       QList<QPointF> highlight;
       poiFile->findPoisIn(QRectF(QPointF(10.6190, 47.5005), QPointF(10.6210, 47.4985)), pois, highlight);
+
+      // the same area one world east and one west, and a range across 180° reaching it from the other side
+      QSet<IPoiItem> poisEast;
+      QSet<IPoiItem> poisWest;
+      QSet<IPoiItem> poisAcross;
+      poiFile->findPoisIn(QRectF(QPointF(370.6190, 47.5005), QPointF(370.6210, 47.4985)), poisEast, highlight);
+      poiFile->findPoisIn(QRectF(QPointF(-349.3810, 47.5005), QPointF(-349.3790, 47.4985)), poisWest, highlight);
+      poiFile->findPoisIn(QRectF(QPointF(-189.3810, 47.5005), QPointF(10.6210, 47.4985)), poisAcross, highlight);
+      verdict("POIs are found in a selection whose longitudes pass ±180°",
+              !pois.isEmpty() && poisEast == pois && poisWest == pois && poisAcross.contains(pois),
+              QString("%1 POIs, %2 one world east, %3 one world west, %4 from 170.6°E across 180°")
+                  .arg(pois.size())
+                  .arg(poisEast.size())
+                  .arg(poisWest.size())
+                  .arg(poisAcross.size()));
+
       QSet<QString> actionNames;
       qint32 memories = 0;
       for (const IPoiItem& poi : std::as_const(pois)) {

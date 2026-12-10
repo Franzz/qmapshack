@@ -309,12 +309,6 @@ class IGisItem : public IWksItem {
   bool isReadOnly() const;
 
   /**
-     @brief Query if the item is imported and was changed
-     @return True if content was changed.
-   */
-  bool isTainted() const;
-
-  /**
      @brief Check if item is on a GPS device
      @return The device type (IDevice::type_e). IDevice::eTypeNone if the item is not stored on a device.
    */
@@ -323,12 +317,9 @@ class IGisItem : public IWksItem {
   /**
      @brief Set the read only mode.
 
-     This is quite dependent on the item. The default implementation will display a
-     message box with a warning and ask the user to confirm.
-
      @param readOnly      set true to make item read only
 
-     @return Return true if the mode change has been accepted.
+     @return False if the item is on a device. Its mode can't be changed.
    */
   virtual bool setReadOnlyMode(bool readOnly);
 
@@ -376,6 +367,12 @@ class IGisItem : public IWksItem {
      @param idx
    */
   void loadHistory(int idx);
+
+  /**
+     @brief Load a given state of change from the history but keep the current read only mode
+     @param idx
+   */
+  void selectHistory(int idx);
 
   /**
      @brief Remove all history entries younger than the current selected one.
@@ -518,6 +515,20 @@ class IGisItem : public IWksItem {
   const QString getRatingKeywordInfo() const;
 
  protected:
+  /**
+     @brief West and east [°] of the longitude range a line covers, each point within ±180° of its predecessor as drawn
+     @note  West is within ±180°, east may pass 180°; a line covering 360° or more gives -180° and 180°
+     @param lons          the longitudes [°] within ±180°, in the order of the line
+     @param west          set to the west end, unchanged if lons is empty
+     @param east          set to the east end, unchanged if lons is empty
+   */
+  static void lonRange(const QVector<qreal>& lons, qreal& west, qreal& east);
+  /**
+     @brief Whether an area holds a point
+     @param area   [°]; east may pass 180°
+     @param point  [°] within ±180°
+   */
+  static bool areaContains(const QRectF& area, QPointF point);
   /// set icon of QTreeWidgetItem
   virtual void setSymbol() = 0;
   /// read waypoint data from an XML snippet
@@ -538,7 +549,7 @@ class IGisItem : public IWksItem {
   QString color2str(const QColor& color);
   /// to optimize drawing of large polylines split the line into sections that are visible
   void splitLineToViewport(const QPolygonF& line, const QRectF& extViewport, QList<QPolygonF>& lines);
-  /// call when ever you make a change to the item's data
+  /// call when ever you make a change to the item's data, makes the item editable
   virtual void changed(const QString& what, const QString& icon);
 
   void loadFromDb(quint64 id, QSqlDatabase& db);
@@ -571,9 +582,9 @@ class IGisItem : public IWksItem {
   QString lastDatabaseHash;
 
   enum flags_e {
-    eFlagCreatedInQms = 0x00000001,
+    eFlagCreatedInQms = 0x00000001, /**< only written; QMapShack up to 1.22 reads it */
     eFlagWriteAllowed = 0x00000002,
-    eFlagTainted = 0x00000004,
+    // 0x00000004 is set in files of QMapShack up to 1.22, do not reuse
     eFlagWptBubble = 0x00000100,
     eFlagNogo = 0x00000200
   };

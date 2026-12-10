@@ -22,6 +22,7 @@
 #include <QtWidgets>
 
 #include "CMainWindow.h"
+#include "helpers/CFolderProbe.h"
 #include "helpers/CFolderWatcher.h"
 #include "helpers/CSettings.h"
 #include "misc.h"
@@ -61,8 +62,10 @@ CPoiDraw::CPoiDraw(CCanvas* canvas) : IDrawContext("poi", CCanvas::eRedrawPoi, c
 CPoiDraw::~CPoiDraw() { pois.removeOne(this); }
 
 void CPoiDraw::saveConfig(QSettings& cfg) {
-  // store group context for later use
-  cfgGroup = cfg.group();
+  // store group context for later use, a copy of the view in a temporary file has none
+  if (!cfg.group().isEmpty()) {
+    cfgGroup = cfg.group();
+  }
   // -------------------
   QStringList keys;
   cfg.beginGroup("poi");
@@ -201,6 +204,9 @@ void CPoiDraw::buildPoiList() {
   poiList->clear();
 
   for (const QString& path : std::as_const(poiPaths)) {
+    if (!CFolderProbe::isDir(path)) {
+      continue;
+    }
     QDir dir(path);
     // find available maps
     const QStringList& files = dir.entryList(supportedFormats, QDir::Files | QDir::Readable, QDir::Name);

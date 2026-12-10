@@ -123,6 +123,10 @@ CGisItemWpt::CGisItemWpt(const CGisItemWpt& parentWpt, IGisProject* project, int
 
   detBoundingRect();
   updateDecoration(eMarkChanged, eMarkNone);
+  if (parentWpt.isOnDevice()) {
+    // the copied history still has the read only state of the device's item
+    IGisItem::updateHistory();
+  }
 }
 
 /// used to create waypoint from GPX file
@@ -496,8 +500,13 @@ void CGisItemWpt::setImages(const QList<image_t>& imgs) {
 }
 
 void CGisItemWpt::addImage(const image_t& img) {
+  // images are collected while viewing a geocache, that is no edit by the user
+  const bool wasReadOnly = isReadOnly();
   images.append(img);
   changed(tr("Add image"), "://icons/Image.svgt");
+  if (wasReadOnly) {
+    setReadOnlyMode(true);
+  }
 }
 
 void CGisItemWpt::setTimestamp(const QDateTime& datetime) {
@@ -525,7 +534,7 @@ bool CGisItemWpt::isCloseTo(const QPointF& pos) {
 }
 
 bool CGisItemWpt::isWithin(const QRectF& area, selflags_t flags) {
-  return (flags & eSelectionWpt) ? area.contains(QPointF(wpt.lon, wpt.lat)) : false;
+  return (flags & eSelectionWpt) ? areaContains(area, QPointF(wpt.lon, wpt.lat)) : false;
 }
 
 void CGisItemWpt::gainUserFocus(bool yes) {
@@ -583,7 +592,7 @@ void CGisItemWpt::drawItem(QPainter& p, const QPolygonF& viewport, QList<QRectF>
 }
 
 void CGisItemWpt::drawItem(QPainter& p, const QRectF& /*viewport*/, CGisDraw* gis) {
-  if (mouseIsOverBubble && !doBubbleMove && !doBubbleSize && rectBubble.isValid() && !isReadOnly()) {
+  if (mouseIsOverBubble && !doBubbleMove && !doBubbleSize && rectBubble.isValid() && !isOnDevice()) {
     QPainterPath clip;
     clip.addRoundedRect(rectBubble, RECT_RADIUS, RECT_RADIUS);
     p.setClipPath(clip);
@@ -789,7 +798,7 @@ void CGisItemWpt::removeLinksByType(const QString& type) {
 }
 
 void CGisItemWpt::mouseMove(const QPointF& pos) {
-  if (!hasBubble() || isReadOnly()) {
+  if (!hasBubble() || isOnDevice()) {
     return;
   }
   CCanvas* canvas = CMainWindow::self().getVisibleCanvas();
@@ -898,6 +907,18 @@ void CGisItemWpt::detBoundingRect() {
 
     QPointF pt1 = GPS_Math_Wpt_Projection(cent, diag, 225 * DEG_TO_RAD);
     QPointF pt2 = GPS_Math_Wpt_Projection(cent, diag, 45 * DEG_TO_RAD);
+    if (pt1 == NOPOINTF || pt2 == NOPOINTF) {
+      boundingRect = QRectF(cent, cent);
+      return;
+    }
+
+    // the corners at their longitude distance from the centre: east may pass 180°, west stays within ±180°
+    pt1.rx() = cent.x() + std::remainder(pt1.x() - cent.x(), 2 * M_PI);
+    pt2.rx() = cent.x() + std::remainder(pt2.x() - cent.x(), 2 * M_PI);
+    if (pt1.x() < -M_PI) {
+      pt1.rx() += 2 * M_PI;
+      pt2.rx() += 2 * M_PI;
+    }
 
     boundingRect = QRectF(pt1, pt2);
   }

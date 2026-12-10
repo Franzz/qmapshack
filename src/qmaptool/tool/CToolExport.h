@@ -19,10 +19,14 @@
 #ifndef CTOOLEXPORT_H
 #define CTOOLEXPORT_H
 
+#include <memory>
+
 #include "items/IItem.h"
 #include "tool/ITool.h"
 #include "tool/IToolGui.h"
 #include "ui_IToolExport.h"
+
+class QTemporaryDir;
 
 class CToolExport : public IToolGui, public ITool, private Ui::IToolExport {
   Q_OBJECT
@@ -48,10 +52,13 @@ class CToolExport : public IToolGui, public ITool, private Ui::IToolExport {
 
   void buildCmdFinalJnx(QList<CShellCmd>& cmds);
   void buildCmdFinalRmap(QList<CShellCmd>& cmds);
+  void buildCmdFinalImg(QList<CShellCmd>& cmds);
 
-  enum type_e { eTypeJnx = 0, eTypeRmap = 1 };
+  /** the index of comboExport and stackedWidget; stored in the settings */
+  enum type_e { eTypeJnx = 0, eTypeRmap = 1, eTypeImg = 2 };
 
   QStringList inputFiles;
+  std::unique_ptr<QTemporaryDir> workDir; /**< holds qmt_map2img's working folder; removed after the job */
 };
 
 #endif  // CTOOLEXPORT_H

@@ -28,6 +28,7 @@
 #include "dem/CDemVRT.h"
 #include "dem/IDem.h"
 #include "gis/IGisLine.h"
+#include "helpers/CFolderProbe.h"
 #include "helpers/CFolderWatcher.h"
 #include "helpers/CSettings.h"
 #include "misc.h"
@@ -188,14 +189,26 @@ void CDemDraw::loadDemList(QSettings& cfg) {
   // A DEM belongs to a registered path if both resolve to the same directory. Resolve the
   // registered paths right here: a path that could not be resolved when it was read from the
   // configuration must not lose its DEM once it is back.
+  // Each folder is resolved once per load: a share answering again in between would resolve both sides differently.
+  QHash<QString, QString> resolvedOnce;
+  auto resolve = [&resolvedOnce](const QString& path) {
+    const QString& key = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    if (!resolvedOnce.contains(key)) {
+      resolvedOnce.insert(key, resolvedPath(path));
+    }
+    return resolvedOnce.value(key);
+  };
   QSet<QString> registeredPaths;
   for (const QString& path : std::as_const(demPaths)) {
-    registeredPaths << resolvedPath(path);
+    registeredPaths << resolve(path);
   }
 
   // create a temp list of all dems in the paths
   QMap<QString, CDemItem*> demsFound;
   for (const QString& path : std::as_const(demPaths)) {
+    if (!CFolderProbe::isDir(path)) {
+      continue;
+    }
     QDir dir(path);
 
     // find available dems
@@ -235,8 +248,7 @@ void CDemDraw::loadDemList(QSettings& cfg) {
     // If neither the long nor short key matches, the content changed.
     // If the dem path is not part of the dem paths list also delete it.
     QFileInfo fi(dem->getFilename());
-    if ((key != dem->getKey() && key != dem->getShortKey()) ||
-        !registeredPaths.contains(resolvedPath(fi.absolutePath()))) {
+    if ((key != dem->getKey() && key != dem->getShortKey()) || !registeredPaths.contains(resolve(fi.absolutePath()))) {
       delete dem;
       continue;
     }
@@ -321,9 +333,20 @@ void CDemDraw::saveDemList(QSettings& cfg) {
   cfg.endGroup();  // dem2
 }
 
-qreal CDemDraw::getElevationAt(const QPointF& pos, bool checkScale) {
+namespace {
+// The draw thread holds the lock for a whole draw.
+bool lockActiveDems(bool wait) {
+  if (wait) {
+    CDemItem::mutexActiveDems.lock();
+    return true;
+  }
+  return CDemItem::mutexActiveDems.tryLock();
+}
+}  // namespace
+
+qreal CDemDraw::getElevationAt(const QPointF& pos, bool checkScale, bool wait) {
   qreal ele = NOFLOAT;
-  if (CDemItem::mutexActiveDems.tryLock()) {
+  if (lockActiveDems(wait)) {
     if (demList) {
       for (int i = 0; i < demList->count(); i++) {
         CDemItem* item = demList->item(i);
@@ -347,9 +370,9 @@ qreal CDemDraw::getElevationAt(const QPointF& pos, bool checkScale) {
   return ele;
 }
 
-qreal CDemDraw::getSlopeAt(const QPointF& pos, bool checkScale) {
+qreal CDemDraw::getSlopeAt(const QPointF& pos, bool checkScale, bool wait) {
   qreal slope = NOFLOAT;
-  if (CDemItem::mutexActiveDems.tryLock()) {
+  if (lockActiveDems(wait)) {
     if (demList) {
       for (int i = 0; i < demList->count(); i++) {
         CDemItem* item = demList->item(i);
@@ -370,6 +393,8 @@ qreal CDemDraw::getSlopeAt(const QPointF& pos, bool checkScale) {
 }
 
 void CDemDraw::getElevationAt(const QPolygonF& pos, QPolygonF& ele) {
+  // Once for the whole line, so a draw cannot start between two points.
+  QMutexLocker lock(&CDemItem::mutexActiveDems);
   for (int i = 0; i < pos.size(); i++) {
     qreal tmp = getElevationAt(pos[i], false);
     ele[i].ry() = (tmp == NOFLOAT) ? NOFLOAT : tmp;
@@ -377,12 +402,16 @@ void CDemDraw::getElevationAt(const QPolygonF& pos, QPolygonF& ele) {
 }
 
 void CDemDraw::getSlopeAt(const QPolygonF& pos, QPolygonF& slope) {
+  QMutexLocker lock(&CDemItem::mutexActiveDems);
   for (int i = 0; i < pos.size(); i++) {
     slope[i].ry() = getSlopeAt(pos[i]);
   }
 }
 
-void CDemDraw::getElevationAt(SGisLine& line) { line.updateElevation(this); }
+void CDemDraw::getElevationAt(SGisLine& line) {
+  QMutexLocker lock(&CDemItem::mutexActiveDems);
+  line.updateElevation(this);
+}
 
 void CDemDraw::drawt(buffer_t& currentBuffer) {
   // iterate over all active dems and call the draw method

@@ -53,6 +53,7 @@ class QTimer;
 class QMovie;
 class QLabel;
 class QTextBrowser;
+class CMapInfoBox;
 class IPlot;
 struct SGisLine;
 struct IPoiItem;
@@ -74,6 +75,8 @@ class CCanvas : public QWidget {
   void setupGrid();
   void convertGridPos2Str(const QPointF& pos, QString& str, bool simple);
   void convertRad2Px(QPointF& pos) const;
+  /** @brief A shape [rad] to pixels: the points keep their longitude distance, also across 180° */
+  void convertRad2PxShape(QPolygonF& shape) const;
   void convertPx2Rad(QPointF& pos) const;
 
   void setupBackgroundColor();
@@ -91,7 +94,8 @@ class CCanvas : public QWidget {
   const QString& getName() const { return _name; }
   void setName(const QString& newName);
 
-  qreal getElevationAt(const QPointF& pos, bool checkScale) const;
+  /// @p wait: see CDemDraw::getElevationAt()
+  qreal getElevationAt(const QPointF& pos, bool checkScale, bool wait = true) const;
   void getElevationAt(const QPolygonF& pos, QPolygonF& ele) const;
   void getElevationAt(SGisLine& line) const;
 
@@ -191,6 +195,30 @@ class CCanvas : public QWidget {
 
   /** @return tiles the active maps drew as a hole; call after isDrawComplete(), or it blocks */
   qint32 failedTiles() const;
+
+  /**
+     @brief Prepare a canvas that is never shown to draw images of its maps
+
+     @param size   the size of the images [logical px]
+   */
+  void setupMapImages(const QSize& size);
+
+  /**
+     @brief Draw the maps and the shading of the elevation data as they are in the buffer, without any other layer
+
+     @param p        paints on an image of the size given to setupMapImages()
+     @param redraw   start to draw the maps at the current focus and zoom level into the buffer
+   */
+  void drawMaps(QPainter& p, bool redraw);
+
+  /** @return false while the maps or the shading are drawn into the buffer */
+  bool isMapsDrawn() const;
+
+  /** @return true while a thread draws maps or elevation data, saveConfig() would wait for it */
+  bool isMapsRunning() const;
+
+  /** @return tiles the active maps still wait for; blocks while any canvas draws its maps */
+  qint32 pendingTiles() const;
 
   /**
      @brief Set a single map file to be shown on the canvas
@@ -336,6 +364,8 @@ class CCanvas : public QWidget {
   QTimer* timerToolTip;
   /// the position of the tool tip
   QPoint posToolTip;
+  /// shows the map's and POIs' info at posToolTip
+  CMapInfoBox* mapInfoBox;
 
   /// load indicator for maps
   QMovie* loadIndicator1;

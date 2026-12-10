@@ -23,6 +23,7 @@
 #include <QtSql>
 #include <QtWidgets>
 #include <QtXml>
+#include <cmath>
 
 #include "CMainWindow.h"
 #include "canvas/CCanvas.h"
@@ -38,7 +39,6 @@
 #include "gis/trk/CGisItemTrk.h"
 #include "gis/wpt/CGisItemWpt.h"
 #include "helpers/CClock.h"
-#include "helpers/CSettings.h"
 #include "misc.h"
 #include "units/IUnit.h"
 
@@ -303,14 +303,7 @@ void IGisItem::updateDecoration(quint32 enable, quint32 disable) {
 }
 
 void IGisItem::changed(const QString& what, const QString& icon) {
-  /*
-      If item gets changed but if it's origin is not QMapShack
-      then it is assumed to be tainted, as imported data should
-      never be changed without notice.
-   */
-  if (!(flags & eFlagCreatedInQms)) {
-    flags |= eFlagTainted;
-  }
+  flags |= eFlagWriteAllowed;
 
   // forget all history entries after the current entry
   for (int i = history.events.size() - 1; i > history.histIdxCurrent; i--) {
@@ -425,6 +418,17 @@ void IGisItem::loadHistory(int idx) {
   history.histIdxCurrent = idx;
 }
 
+void IGisItem::selectHistory(int idx) {
+  const quint32 writeAllowed = flags & eFlagWriteAllowed;
+  loadHistory(idx);
+
+  if ((flags & eFlagWriteAllowed) != writeAllowed) {
+    flags ^= eFlagWriteAllowed;
+    // not the override of the track: its visuals are updated by the caller
+    IGisItem::updateHistory();
+  }
+}
+
 void IGisItem::cutHistoryAfter() {
   while (history.events.size() > (history.histIdxCurrent + 1)) {
     history.events.pop_back();
@@ -460,8 +464,6 @@ void IGisItem::squashHistory() {
 
 bool IGisItem::isReadOnly() const { return !(flags & eFlagWriteAllowed) || isOnDevice(); }
 
-bool IGisItem::isTainted() const { return flags & eFlagTainted; }
-
 const qint32 IGisItem::isOnDevice() const {
   IGisProject* project = getParentProject();
   if (nullptr == project) {
@@ -481,33 +483,6 @@ bool IGisItem::setReadOnlyMode(bool readOnly) {
     return true;
   }
 
-  // warn if item is external and read only
-  if (!(flags & (eFlagCreatedInQms | eFlagTainted))) {
-    SETTINGS;
-    bool doNotAsk = cfg.value("Dialog/Items/ReadOnly/doNotAsk", false).toBool();
-
-    if (isReadOnly() && !readOnly && !doNotAsk) {
-      CCanvasCursorLock cursorLock(Qt::ArrowCursor, __func__);
-
-      QCheckBox* checkBox = new QCheckBox(tr("Never ask again."), 0);
-      QString msg = tr("<h3>%1</h3> This element is probably read-only because it was not created within QMapShack. "
-                       "Usually you should not want to change imported data. But if you think that is ok press 'Ok'.")
-                        .arg(getName());
-      QMessageBox box(QMessageBox::Warning, tr("Read Only Mode..."), msg, QMessageBox::Ok | QMessageBox::Abort,
-                      CMainWindow::getBestWidgetForParent());
-      box.setDefaultButton(QMessageBox::Ok);
-      box.setCheckBox(checkBox);
-      int res = box.exec();
-
-      if (res != QMessageBox::Ok) {
-        return false;
-      }
-
-      cfg.setValue("Dialog/Items/ReadOnly/doNotAsk", checkBox->isChecked());
-    }
-  }
-
-  // finally change flag
   if (readOnly) {
     flags &= ~eFlagWriteAllowed;
   } else {
@@ -758,6 +733,31 @@ const bool IGisItem::isVisible() const {
   return project->isVisible();
 }
 
+void IGisItem::lonRange(const QVector<qreal>& lons, qreal& west, qreal& east) {
+  if (lons.isEmpty()) {
+    return;
+  }
+
+  qreal lon = lons.first();
+  qreal lonMin = lon;
+  qreal lonMax = lon;
+  for (qsizetype i = 1; i < lons.size(); ++i) {
+    lon += std::remainder(lons[i] - lon, 360.0);
+    lonMin = qMin(lonMin, lon);
+    lonMax = qMax(lonMax, lon);
+  }
+
+  if (lonMax - lonMin >= 360) {
+    west = -180;
+    east = 180;
+    return;
+  }
+
+  const qreal shift = 360 * std::floor((lonMin + 180) / 360);
+  west = lonMin - shift;
+  east = lonMax - shift;
+}
+
 bool IGisItem::isVisible(const QRectF& rect, const QPolygonF& viewport, CGisDraw* gis) {
   QPolygonF tmp1;
   tmp1 << rect.topLeft();
@@ -765,22 +765,30 @@ bool IGisItem::isVisible(const QRectF& rect, const QPolygonF& viewport, CGisDraw
   tmp1 << rect.bottomRight();
   tmp1 << rect.bottomLeft();
 
-  gis->convertRad2Px(tmp1);
+  gis->convertRad2PxShape(tmp1);
 
   QPolygonF tmp2 = viewport;
-  gis->convertRad2Px(tmp2);
+  gis->convertRad2PxShape(tmp2);
 
   return tmp2.boundingRect().intersects(tmp1.boundingRect());
 }
 
 bool IGisItem::isVisible(const QPointF& point, const QPolygonF& viewport, CGisDraw* gis) {
   QPolygonF tmp2 = viewport;
-  gis->convertRad2Px(tmp2);
+  gis->convertRad2PxShape(tmp2);
 
   QPointF pt = point;
   gis->convertRad2Px(pt);
 
   return tmp2.boundingRect().contains(pt);
+}
+
+bool IGisItem::areaContains(const QRectF& area, QPointF point) {
+  // the area's east may pass 180°, the point lies within ±180°; a resize may have swapped west and east
+  if (point.x() < qMin(area.left(), area.right())) {
+    point.rx() += 360;
+  }
+  return area.contains(point);
 }
 
 bool IGisItem::isWithin(const QRectF& area, selflags_t flags, const QPolygonF& points) {
@@ -790,14 +798,14 @@ bool IGisItem::isWithin(const QRectF& area, selflags_t flags, const QPolygonF& p
 
   if (flags & eSelectionExact) {
     for (const QPointF& point : points) {
-      if (!area.contains(point)) {
+      if (!areaContains(area, point)) {
         return false;
       }
     }
     return true;
   } else if (flags & eSelectionIntersect) {
     for (const QPointF& point : points) {
-      if (area.contains(point)) {
+      if (areaContains(area, point)) {
         return true;
       }
     }

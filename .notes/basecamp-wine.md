@@ -1,6 +1,6 @@
 # Garmin BaseCamp under Wine — reference renderer for Garmin maps
 
-BaseCamp shows how Garmin draws an IMG map; QMapShack's and GPXSee's rendering are compared against it.
+BaseCamp shows how Garmin draws an IMG map; QMapShack's rendering is compared against it.
 
 ## Ready setup
 
@@ -46,3 +46,35 @@ Stop BaseCamp and Xephyr by PID, then `WINEPREFIX=~/wine/basecamp/prefix wineser
 - Zoom with the mouse wheel (`click 4`/`click 5`); `+`/`-` keys do nothing. Steps by scale bar (~100 px):
   … 1 km, 700 m, 500 m, 300 m, 200 m.
 - Screenshot: `import -display :7 -window root -crop 1100x850+298+55 out.png` (map area of a 1400x950 window at 0,0).
+- `winebrowser.exe` is disabled (`HKCU\Software\Wine\DllOverrides`, empty value); BaseCamp shows "Modul nicht
+  gefunden" once; click OK.
+- A hidden "Aufgabenportal" window blocks input after start: close it with `xdotool key --window <id> Escape`.
+- Quit with Datei → Beenden, not by PID: only then does BaseCamp save changes to "Meine Sammlung".
+- The selected map is kept across starts; a new `.gmap` needs a restart, then Karten → its name.
+
+## Test maps
+
+- Build each with `--gmapi --family-id=<FID>` from a `.mp` and a TYP `.txt` of the same FID; the same tiles with
+  `--gmapsupp` (options apply from the next file on) give the gmapsupp for QMapShack.
+- BaseCamp shows one map product at a time, a `--transparent` one too, and one tile per area: test tiles must not
+  overlap.
+- It draws nothing for line types 0x30/0x31 and ignores a gmap of family 6357; use standard types and other FIDs.
+- Most 0x2fxx POIs show only zoomed in (50 m bar). Hover shows a POI's or line's TYP name.
+- mkgmap exits without a message on a POI subtype above 0x1f and on a line bitmap of more than two colours.
+
+## Raster IMG maps (`qmt_map2img`)
+
+mkgmap does not read a GMP tile, so a raster map gets a placeholder gmap and its GMPs go in afterwards:
+
+1. Per subfile a `.mp` with one 0x4b polygon over the subfile's bounds and the raster's levels (`Levels=`, `Level0=`
+   … as `qmt_map2img` prints them, top level empty); mkgmap ignores the `.mp`'s `ID`, so pass
+   `--mapname=<subfile ID>` before each file.
+2. `java -jar mkgmap.jar --family-id=<FID> --tdbfile --overview-mapname=<n> --overview-levels=4:<top bits> --mapname=… a.mp …`
+   (no `--gmapi`: it fails on these inputs). Checked for four levels only.
+3. Lay out `<name>.gmap/` by hand: `Info.xml` (`BaseMap` `<n>`, `TDB` `<n>.tdb`, `Directory` `Product1`),
+   `Product1/<n>.tdb`, the overview's TRE/RGN/LBL in `Product1/<n>/`, each raster GMP (from `qmt_map2img --keep`) in
+   `Product1/<subfile ID>/<subfile ID>.GMP`.
+
+BaseCamp hides a raster where the overview map takes over, whatever the raster's levels: a zoom-out test shows the
+overview's levels, not the encoder's. Corner waypoints in a GPX check the position.
+A test raster must have 8-bit bands: ImageMagick writes 16-bit unless given `-depth 8`.

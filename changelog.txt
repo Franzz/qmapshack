@@ -1,5 +1,25 @@
 V1.XX.X
 
+V1.23.0
+[QMS-1339] Documentation: English and German complete text revision
+[QMS-1343] Garmin maps: marine charts with depths, lights and buoys, highway shields, POI addresses and symbols
+[QMS-1365] Documentation: replay the documentation shots in parallel
+[QMS-1372] macOS build scripts: disable broken Xcode build switch, add debug build switch
+[QMS-1381] Fix: A folder on a network share that does not respond blocks QMapShack
+[QMS-1384] Garmin maps: draw TYP line bitmaps as one band along the line
+[QMS-1386] QMapTool: export raster maps as Garmin IMG
+[QMS-1388] Fix: qmt_rgb2pct and qmt_map2img fail to build with MSVC
+[QMS-1390] qmt_map2img: map levels follow the map's resolution
+[QMS-1392] Garmin maps: clean up IMG rendering
+[QMS-1394] Fix: Bold text of checked menu entries is cut off
+[QMS-1396] Fix: MSVC warns about size_t conversions in qmt_map2img and qmt_map2jnx
+[QMS-1397] Fix: Map, tracks and scale bar disappear when the view reaches across the 180° meridian
+[QMS-1409] Fix: Generalize error message when SSL support is missing
+[QMS-1425] Remove the "tainted" mark, make read-only mode consistent and protect items on devices
+[QMS-1427] Project details: new look as an HTML page
+[QMS-1430] Project details: choose the contents, with named setups
+[QMS-1432] Export a VRT map to Garmin IMG from the map list
+
 V1.22.0
 [QMS-1217] Documentation mode: take the manual's pictures from QMapShack itself
 [QMS-1218] Use QWebEngineView instead of QTextBrowser to render the offline help
@@ -35,7 +55,6 @@ V1.22.0
 [QMS-1334] Fix: Coordinates show 60 seconds or 60 minutes instead of carrying over
 [QMS-1337] Complete the Spanish and Italian translation of the interface and the manual
 [QMS-1341] Garmin maps: readable street names along roads
-
 
 V1.21.1
 [QMS-1212] Update macOS build scripts
