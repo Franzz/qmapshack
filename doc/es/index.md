@@ -17,11 +17,16 @@ error, avísanos en [GitHub][ISSUES].
 :hidden:
 
 pages/quickstart
+pages/concepts
+pages/track-details
 genindex
 ```
 
 - [Inicio rápido](pages/quickstart.md): tus primeros pasos, desde el primer inicio hasta un track en tu dispositivo.
     Las páginas siguen el orden en el que configuras QMapShack.
+- [Conceptos](pages/concepts.md): las ideas básicas de QMapShack, cada una en una página breve.
+- [Detalles del track](pages/track-details.md): qué muestra cada parte de los detalles de un track y dónde se
+    guarda cada ajuste.
 - [Índice](genindex): busca un tema por palabra clave.
 
 Los temas que aún no se tratan aquí están en la [wiki de QMapShack][WIKI], en inglés.

@@ -10,7 +10,7 @@
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
-    <link rel="stylesheet" type="text/css" href="../_static/qms-layout.css?v=518cad67" />
+    <link rel="stylesheet" type="text/css" href="../_static/qms-layout.css?v=eec6d1f7" />
     
     
 
@@ -201,7 +201,7 @@
 <li class="toctree-l2"><a class="reference internal" href="quickstart-vector-map.html">Eine Garmin-Karte anzeigen</a></li>
 <li class="toctree-l2"><a class="reference internal" href="quickstart-zoom-pan.html">Zoomen und Verschieben</a></li>
 <li class="toctree-l2"><a class="reference internal" href="quickstart-dem.html">Höhendaten und Schummerung</a></li>
-<li class="toctree-l2"><a class="reference internal" href="quickstart-load-file.html">Eine GPX Datei laden</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart-load-file.html">Eine GPX-Datei laden</a></li>
 <li class="toctree-l2"><a class="reference internal" href="quickstart-routing.html">Routing einrichten</a></li>
 <li class="toctree-l2"><a class="reference internal" href="quickstart-draw-track.html">Einen Track zeichnen</a></li>
 <li class="toctree-l2"><a class="reference internal" href="quickstart-waypoints.html">Wegpunkte hinzufügen</a></li>
@@ -210,6 +210,14 @@
 <li class="toctree-l2"><a class="reference internal" href="quickstart-device.html">Ein GPS-Gerät nutzen</a></li>
 </ul>
 </li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="concepts.html">Grundlagen</a><input aria-label="Toggle navigation of Grundlagen" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="user-interface.html">Alles beginnt mit einem Klick</a></li>
+<li class="toctree-l2"><a class="reference internal" href="workspace.html">Der Arbeitsplatz ist Ihr Schreibtisch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="map-stack.html">Die Karte ist ein Stapel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="elevation-data.html">Höhendaten sind Zahlen, kein Bild</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="track-details.html">Trackdetails</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../genindex.html">Stichwortverzeichnis</a></li>
 </ul>
 
@@ -276,7 +284,7 @@ schummern.</p></li>
 <p>Um einen Bereich zu verschieben, ziehen Sie ihn an seiner Titelleiste an die gewünschte Position. Sie können ihn links, rechts, über oder unter der Karte ablegen.</p>
 </li>
 <li><img alt="Quickstart main window panel stack" class="align-right" src="../_images/quickstart-main-window-panel-stack.png" />
-<p>Um Bereiche zu übereinander zu stapeln, legen Sie einen Bereich auf einem anderen ab. Über Reiter wechseln Sie dann zwischen ihnen.</p>
+<p>Um Bereiche übereinander zu stapeln, legen Sie einen Bereich auf einem anderen ab. Über Reiter wechseln Sie dann zwischen ihnen.</p>
 </li>
 <li><img alt="Quickstart main window panel resize" class="align-right" src="../_images/quickstart-main-window-panel-resize.png" />
 <p>Um die Größe eines Bereichs zu ändern, ziehen Sie die Trennlinie zwischen zwei Bereichen oder zwischen einem Bereich und der Karte an die gewünschte Position.</p>
@@ -303,10 +311,7 @@ Vollbild blendet auch die Menüleiste aus. Verlassen Sie das Vollbild mit <stron
 </section>
 <section id="das-hauptverzeichnis-einrichten">
 <span id="index-9"></span><h2>Das Hauptverzeichnis einrichten<a class="headerlink" href="#das-hauptverzeichnis-einrichten" title="Link to this heading">#</a></h2>
-<p>QMapShack speichert seine Daten in einem Verzeichnis, mit einem Unterverzeichnis für jede Art von Daten: <code class="docutils literal notranslate"><span class="pre">Maps</span></code>, <code class="docutils literal notranslate"><span class="pre">DEM</span></code>,
-<code class="docutils literal notranslate"><span class="pre">POI</span></code>, <code class="docutils literal notranslate"><span class="pre">Routino</span></code> und <code class="docutils literal notranslate"><span class="pre">BRouter</span></code> (Daten für die Streckenführung), <code class="docutils literal notranslate"><span class="pre">Databases</span></code> und <code class="docutils literal notranslate"><span class="pre">GPX</span></code>. Die Begrüßungsseite richtet
-es für Sie ein, und die anderen Seiten des Schnellstarts legen ihre Daten dort ab.</p>
-<p>QMapShack speichert seine Daten in einem Verzeichnis ab, das für jede Datenart ein eigenes Unterverzeichnis enthält: <code class="docutils literal notranslate"><span class="pre">Maps</span></code>, <code class="docutils literal notranslate"><span class="pre">DEM</span></code>, <code class="docutils literal notranslate"><span class="pre">POI</span></code>, <code class="docutils literal notranslate"><span class="pre">Routino</span></code> und <code class="docutils literal notranslate"><span class="pre">BRouter</span></code> (Daten für die Streckenführung), <code class="docutils literal notranslate"><span class="pre">Databases</span></code> und <code class="docutils literal notranslate"><span class="pre">GPX</span></code>. Die Begrüßungsseite richtet diese Verzeichnisstruktur für Sie ein. Die übrigen Seiten des Schnellstarts speichern ihre Daten in den entsprechenden Unterverzeichnissen.</p>
+<p>QMapShack speichert seine Daten in einem Verzeichnis ab, das für jede Datenart ein eigenes Unterverzeichnis enthält: <code class="docutils literal notranslate"><span class="pre">Maps</span></code>, <code class="docutils literal notranslate"><span class="pre">DEM</span></code>, <code class="docutils literal notranslate"><span class="pre">POI</span></code>, <code class="docutils literal notranslate"><span class="pre">Routino</span></code> und <code class="docutils literal notranslate"><span class="pre">BRouter</span></code> (Daten für die Streckenführung), <code class="docutils literal notranslate"><span class="pre">Databases</span></code>, <code class="docutils literal notranslate"><span class="pre">GPX</span></code> und <code class="docutils literal notranslate"><span class="pre">Scenarios</span></code> (Anordnungen der Trackdetails). Die Begrüßungsseite richtet diese Verzeichnisstruktur für Sie ein. Die übrigen Seiten des Schnellstarts speichern ihre Daten in den entsprechenden Unterverzeichnissen.</p>
 <ol class="arabic">
 <li><img alt="Quickstart main window give it a home" class="align-right" src="../_images/quickstart-main-window-give-it-a-home.png" />
 <p>Scrollen Sie auf der Begrüßungsseite nach unten bis zu <strong>Wählen Sie ein Hauptverzeichnis</strong> und klicken Sie

@@ -54,7 +54,7 @@ class QMovie;
 class QLabel;
 class QTextBrowser;
 class CMapInfoBox;
-class IPlot;
+class CPlotWidget;
 struct SGisLine;
 struct IPoiItem;
 class CTableTrkInfo;
@@ -247,6 +247,8 @@ class CCanvas : public QWidget {
   void sigResize(const QSize& size);
   void sigNameChanged(const CCanvas& self);
   void sigCanvasIsCurrent();
+  /** @brief After setupMapImages(): new tiles are there, the maps should be drawn again */
+  void sigMapsOutdated();
 
  public slots:
   void slotTriggerCompleteUpdate(CCanvas::redraw_e flags);
@@ -267,6 +269,8 @@ class CCanvas : public QWidget {
   void enterEvent(QEnterEvent* e) override;
   void leaveEvent(QEvent* e) override;
   void keyPressEvent(QKeyEvent* e) override;
+  /** @brief Esc and close of the track profile window */
+  bool eventFilter(QObject* watched, QEvent* e) override;
 
  private slots:
   void slotToolTip();
@@ -308,6 +312,8 @@ class CCanvas : public QWidget {
   }
   void setZoom(bool in, redraw_e& needsRedraw);
   void setSizeTrackProfile();
+  /** @brief Delete the track profile, a window's geometry saved first */
+  void deleteTrackProfile();
   /// @brief True if every draw context is built for the canvas' current size and pixel ratio
   bool drawContextViewportIsCurrent() const;
 
@@ -389,7 +395,9 @@ class CCanvas : public QWidget {
   /// the key of the currently focused track
   IGisItem::key_t keyTrackOnFocus;
   /// the track profile plot
-  QPointer<IPlot> plotTrackProfile;
+  QPointer<CPlotWidget> plotTrackProfile;
+  /** deletes the profile when the track deletes its controller */
+  QMetaObject::Connection profileGone;
   /// a label with a track
   QLabel* labelTrackStatistic;
 

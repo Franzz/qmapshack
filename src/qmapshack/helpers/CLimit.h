@@ -20,7 +20,6 @@
 #define CLIMIT_H
 
 #include <QObject>
-#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <functional>
@@ -31,24 +30,44 @@ using fGetLimit = std::function<qreal(const QString&)>;
 using fGetUnit = std::function<QString(const QString&)>;
 using fMarkChanged = std::function<void(void)>;
 
+class ILimitStore;
+
 class CLimit : public QObject {
   Q_OBJECT
  public:
-  CLimit(const QString& cfgPath, fGetLimit getMin, fGetLimit getMax, fGetLimit getMinAuto, fGetLimit getMaxAuto,
-         fGetUnit getUnit, fMarkChanged markChanged);
-  virtual ~CLimit();
-
   enum mode_e { eModeSys, eModeUser, eModeAuto };
 
+  /**
+     @param shared       the limits used in eModeSys; must outlive the limit
+     @param modeDefault  the mode without stored limits
+   */
+  CLimit(ILimitStore& shared, fGetLimit getMin, fGetLimit getMax, fGetLimit getMinAuto, fGetLimit getMaxAuto,
+         fGetUnit getUnit, fMarkChanged markChanged, const QString& source, mode_e modeDefault = eModeAuto);
+  ~CLimit() override = default;
+
   void setMode(mode_e m);
-  void setSource(const QString& src);
 
   const QString& getSource() const { return source; }
 
   mode_e getMode() const { return mode; }
 
+  /** @brief True if there is nothing to store: the default mode and no user limits. */
+  bool isDefault() const;
+  /** @brief Back to the default, without a signal or a changed mark. */
+  void setDefault();
+  /**
+     @brief Take over limits read from a file, without a signal or a changed mark.
+
+     Old tracks can have a value twice: user limits win, else the first one.
+   */
+  void takeStored(mode_e storedMode, qreal storedMin, qreal storedMax);
+
   qreal getMin() const;
   qreal getMax() const;
+
+  /** @return the limit someone has set for the current mode, NOFLOAT if there is none and the automatic one is used */
+  qreal getMinSet() const;
+  qreal getMaxSet() const;
   QString getUnit() const;
 
  public slots:
@@ -59,14 +78,11 @@ class CLimit : public QObject {
   void sigChanged();
 
  private:
-  friend class CGisItemTrk;
-  friend QDataStream& operator<<(QDataStream& stream, const CLimit& l);
-  friend QDataStream& operator>>(QDataStream& stream, CLimit& l);
-  void updateSys();
-  void updateSys(const QString& src);
+  friend class CLimitSet;
 
-  mode_e mode = eModeAuto;
-  QString cfgPath;
+  const mode_e modeDefault;
+  mode_e mode;
+  ILimitStore& shared;
   qreal minUser = NOFLOAT;
   qreal maxUser = NOFLOAT;
 
@@ -77,9 +93,7 @@ class CLimit : public QObject {
   fGetUnit funcGetUnit;
   fMarkChanged funcMarkChanged;
 
-  QString source;
-
-  static QSet<CLimit*> allLimits;
+  const QString source;
 };
 
 #endif  // CLIMIT_H

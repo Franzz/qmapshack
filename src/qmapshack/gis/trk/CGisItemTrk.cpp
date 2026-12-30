@@ -36,11 +36,13 @@
 #include "gis/trk/CKnownExtension.h"
 #include "gis/trk/CPropertyTrk.h"
 #include "gis/trk/CScrOptTrk.h"
+#include "gis/trk/CTrkScenarioStore.h"
 #include "gis/trk/CTrkToAreaDialog.h"
 #include "gis/trk/CTrkToRteDialog.h"
 #include "gis/trk/surface/CSurfaceDbManager.h"
 #include "gis/wpt/CGisItemWpt.h"
 #include "helpers/CDraw.h"
+#include "helpers/CLimitShared.h"
 #include "misc.h"
 #include "svgticon/CSvgtIcon.h"
 #include "theme/CUiTheme.h"
@@ -426,10 +428,12 @@ QString CGisItemTrk::getInfo(quint32 feature) const {
 
   if ((feature & eFeatureShowActivity) && (actCnt > 1)) {
     str += "<br/>";
-    activities.printSummary(str);
+    activities.printTable(str);
     str += "<br/>";
   } else {
-    str += "<br/>";
+    if (feature & eFeatureShowName) {
+      str += "<br/>";
+    }
     IUnit::self().meter2distance(totalDistance, val1, unit1);
     str += tr("Length: %1%2").arg(val1, unit1);
 
@@ -443,7 +447,7 @@ QString CGisItemTrk::getInfo(quint32 feature) const {
     }
     str += "<br />";
 
-    if (timeIsValid && (totalElapsedSeconds != NOTIME)) {
+    if (timeIsValid && (totalElapsedSeconds != NOTIME) && (totalElapsedSeconds != 0)) {
       IUnit::self().seconds2time(totalElapsedSeconds, val1, unit1);
       IUnit::self().meter2speed(totalDistance / totalElapsedSeconds, val2, unit2);
       str += tr("Time: %1%2, Speed: %3%4").arg(val1, unit1, val2, unit2);
@@ -452,7 +456,7 @@ QString CGisItemTrk::getInfo(quint32 feature) const {
     }
     str += "<br />";
 
-    if (timeIsValid && (totalElapsedSecondsMoving != NOTIME)) {
+    if (timeIsValid && (totalElapsedSecondsMoving != NOTIME) && (totalElapsedSecondsMoving != 0)) {
       IUnit::self().seconds2time(totalElapsedSecondsMoving, val1, unit1);
       IUnit::self().meter2speed(totalDistance / totalElapsedSecondsMoving, val2, unit2);
       str += tr("Moving: %1%2, Speed: %3%4").arg(val1, unit1, val2, unit2);
@@ -487,25 +491,7 @@ QString CGisItemTrk::getInfo(quint32 feature) const {
     str += tr("Energy Use Cycling: %L1").arg(energyUseCycling, 0, 'f', 0) % "kcal<br/>";
   }
 
-  if ((allValidFlags & (CTrackData::trkpt_t::eValidEle | CTrackData::trkpt_t::eInvalidEle)) ==
-      (CTrackData::trkpt_t::eValidEle | CTrackData::trkpt_t::eInvalidEle)) {
-    str += CUiTheme::spanBold(CUiTheme::Role::eError, tr("Invalid elevations!")) % "<br/>";
-  }
-
-  if ((allValidFlags & (CTrackData::trkpt_t::eValidTime | CTrackData::trkpt_t::eInvalidTime)) ==
-      (CTrackData::trkpt_t::eValidTime | CTrackData::trkpt_t::eInvalidTime)) {
-    str += CUiTheme::spanBold(CUiTheme::Role::eError, tr("Invalid timestamps!")) % "<br/>";
-  }
-
-  if ((allValidFlags & (CTrackData::trkpt_t::eValidPos | CTrackData::trkpt_t::eInvalidPos)) ==
-      (CTrackData::trkpt_t::eValidPos | CTrackData::trkpt_t::eInvalidPos)) {
-    str += CUiTheme::spanBold(CUiTheme::Role::eError, tr("Invalid positions!")) % "<br/>";
-  }
-
-  if ((allValidFlags & (CTrackData::trkpt_t::eValidSlope | CTrackData::trkpt_t::eInvalidSlope)) ==
-      (CTrackData::trkpt_t::eValidSlope | CTrackData::trkpt_t::eInvalidSlope)) {
-    str += CUiTheme::spanBold(CUiTheme::Role::eError, tr("Invalid slopes!")) % "<br/>";
-  }
+  str += getInfoWarnings();
 
   if (feature & eFeatureShowFullText) {
     QStringList actNames;
@@ -544,8 +530,87 @@ QString CGisItemTrk::getInfo(quint32 feature) const {
   return str % "</div>";
 }
 
+CTrackData::range_stats_t CGisItemTrk::getRangeStats(const CTrackData::trkpt_t& pt1,
+                                                     const CTrackData::trkpt_t& pt2) const {
+  CTrackData::range_stats_t stats = CTrackData::getRangeStats(pt1, pt2);
+  if (isTrkElevationInvalid()) {
+    stats.ascent = NOFLOAT;
+    stats.descent = NOFLOAT;
+  }
+  return stats;
+}
+
+QString CGisItemTrk::getInfoSummary() const {
+  const bool timeIsValid = (allValidFlags & CTrackData::trkpt_t::eInvalidTime) == 0;
+  const bool eleIsValid = (allValidFlags & CTrackData::trkpt_t::eInvalidEle) == 0;
+  QString val1, unit1, val2, unit2;
+
+  QString str = "<table>";
+  const auto row = [&str](const QString& head, const QString& cell1, const QString& cell2 = QString()) {
+    str += "<tr><td>" % head % "</td><td>" % cell1 % "</td>";
+    str += cell2.isNull() ? QString() : QString("<td>&nbsp;&nbsp;%1</td>").arg(cell2);
+    str += "</tr>";
+  };
+
+  IUnit::self().meter2distance(totalDistance, val1, unit1);
+  const QString length = val1 % " " % unit1;
+  QString climb = QString("%1-, %2-").arg(QChar(0x2197)).arg(QChar(0x2198));
+  if (eleIsValid && totalAscent != NOFLOAT && totalDescent != NOFLOAT) {
+    IUnit::self().meter2elevation(totalAscent, val1, unit1);
+    IUnit::self().meter2elevation(totalDescent, val2, unit2);
+    climb = QString("%1%2%3, %4%5%6").arg(QChar(0x2197)).arg(val1, unit1).arg(QChar(0x2198)).arg(val2, unit2);
+  }
+  row(tr("Length"), length, climb);
+
+  const auto timeAndSpeed = [&](const QString& head, quint32 seconds) {
+    if (timeIsValid && (seconds != NOTIME) && (seconds != 0)) {
+      IUnit::self().seconds2time(seconds, val1, unit1);
+      IUnit::self().meter2speed(totalDistance / seconds, val2, unit2);
+      row(head, val1 % unit1, val2 % unit2);
+    } else {
+      row(head, "-", "-");
+    }
+  };
+  timeAndSpeed(tr("Time"), totalElapsedSeconds);
+  timeAndSpeed(tr("Moving"), totalElapsedSecondsMoving);
+
+  const bool hasStart = timeIsValid && timeStart.isValid();
+  const bool hasEnd = timeIsValid && timeEnd.isValid();
+  const QPointF& center = boundingRect.center();
+  row(tr("Start"), hasStart ? IUnit::datetime2string(timeStart, IUnit::eTimeFormatShortPlusSecs, center) : "-");
+  QString end = "-";
+  if (hasEnd) {
+    // the same day as the start: the time is enough
+    const bool sameDay = hasStart && IUnit::datetime2string(timeStart, IUnit::eTimeFormatIso, center).left(10) ==
+                                         IUnit::datetime2string(timeEnd, IUnit::eTimeFormatIso, center).left(10);
+    end = IUnit::datetime2string(timeEnd, sameDay ? IUnit::eTimeFormatTime : IUnit::eTimeFormatShortPlusSecs, center);
+  }
+  row(tr("End"), end);
+  row(tr("Points"), tr("%1 of %2").arg(cntVisiblePoints).arg(cntTotalPoints));
+
+  const qreal energyUseCycling = energyCycling.getEnergyUseCycling();
+  if (energyCycling.isValid() && energyUseCycling != NOFLOAT) {
+    row(tr("Energy"), QString("%L1 kcal").arg(energyUseCycling, 0, 'f', 0));
+  }
+  str += "</table>";
+  return str + getInfoWarnings();
+}
+
+QString CGisItemTrk::getInfoWarnings() const {
+  QString str;
+  const auto warn = [&](quint32 valid, quint32 invalid, const QString& text) {
+    if ((allValidFlags & (valid | invalid)) == (valid | invalid)) {
+      str += CUiTheme::spanBold(CUiTheme::Role::eError, text) % "<br/>";
+    }
+  };
+  warn(CTrackData::trkpt_t::eValidEle, CTrackData::trkpt_t::eInvalidEle, tr("Invalid elevations!"));
+  warn(CTrackData::trkpt_t::eValidTime, CTrackData::trkpt_t::eInvalidTime, tr("Invalid timestamps!"));
+  warn(CTrackData::trkpt_t::eValidPos, CTrackData::trkpt_t::eInvalidPos, tr("Invalid positions!"));
+  warn(CTrackData::trkpt_t::eValidSlope, CTrackData::trkpt_t::eInvalidSlope, tr("Invalid slopes!"));
+  return str;
+}
+
 QString CGisItemTrk::getInfoRange() const {
-  qreal tmp, slope1;
   QString str, val, unit;
   if ((mouseRange1 == nullptr) || (mouseRange2 == nullptr) || (mouseRange1 == mouseRange2)) {
     return str;
@@ -553,24 +618,16 @@ QString CGisItemTrk::getInfoRange() const {
 
   const CTrackData::trkpt_t* pt1 = mouseRange1;
   const CTrackData::trkpt_t* pt2 = mouseRange2;
-  if (mouseRange1->idxTotal >= mouseRange2->idxTotal) {
-    pt1 = mouseRange2;
-    pt2 = mouseRange1;
+  if (!trk.getVisibleRange(pt1, pt2) || (pt1 == pt2)) {
+    return str;
   }
 
-  for (; pt1->isHidden() && (pt1->idxTotal < (cntTotalPoints - 1)); ++pt1) {
-  }
-  for (; pt2->isHidden() && (pt2->idxTotal > 0); --pt2) {
-  }
-
-  bool timeIsValid = pt1->time.isValid() && pt2->time.isValid();
-  qreal deltaTime = pt2->time.toSecsSinceEpoch() - pt1->time.toSecsSinceEpoch();
-
-  const qreal distance = pt2->distance - pt1->distance;
-  IUnit::self().meter2distance(distance, val, unit);
-  str += QString("%4 %1%2 (%3%)").arg(val, unit).arg(distance * 100 / totalDistance, 2, 'f', 0).arg(QChar(0x21A6));
-  if (timeIsValid) {
-    quint32 t = pt2->time.toSecsSinceEpoch() - pt1->time.toSecsSinceEpoch();
+  const CTrackData::range_stats_t& stats = getRangeStats(*pt1, *pt2);
+  IUnit::self().meter2distance(stats.distance, val, unit);
+  str +=
+      QString("%4 %1%2 (%3%)").arg(val, unit).arg(stats.distance * 100 / totalDistance, 2, 'f', 0).arg(QChar(0x21A6));
+  if (stats.seconds != NOFLOAT) {
+    quint32 t = stats.seconds;
     quint32 hh = t / 3600;
     quint32 mm = (t % 3600) / 60;
     quint32 ss = t % 60;
@@ -581,44 +638,30 @@ QString CGisItemTrk::getInfoRange() const {
                .arg(ss, 2, 10, QChar('0'))
                .arg(QChar(0x231a));
 
-    IUnit::self().meter2speed(distance / deltaTime, val, unit);
-    str += QString(", %3 %1%2").arg(val, unit).arg(QChar(0x21A3));
+    const qreal speed = stats.perSecond(stats.distance);
+    if (speed != NOFLOAT) {
+      IUnit::self().meter2speed(speed, val, unit);
+      str += QString(", %3 %1%2").arg(val, unit).arg(QChar(0x21A3));
+    }
   }
   str += "\n";
 
-  if (isTrkElevationInvalid()) {
-    str += QChar(0x2197) % " -\n" % QChar(0x2198) % " -\n";
-    return str;
-  }
-
-  qreal deltaAscent = pt2->ascent - pt1->ascent;
-  qreal deltaDescent = pt2->descent - pt1->descent;
-
-  tmp = qAtan(deltaAscent / distance);
-  slope1 = qAbs(tmp * 360.0 / (2 * M_PI));
-  QString val2, unit2;
-  IUnit::self().slope2string(slope1, val2, unit2);
-
-  IUnit::self().meter2elevation(deltaAscent, val, unit);
-  str += QString("%3 %1%2 (%4%5)").arg(val, unit).arg(QChar(0x2197)).arg(val2, unit2);
-  if (timeIsValid) {
-    IUnit::self().meter2speed(deltaAscent / deltaTime, val, unit);
-    str += QString(", %1%2").arg(val, unit);
-  }
-  str += "\n";
-
-  tmp = qAtan(deltaDescent / distance);
-  slope1 = qAbs(tmp * 360.0 / (2 * M_PI));
-  IUnit::self().slope2string(slope1, val2, unit2);
-
-  IUnit::self().meter2elevation(deltaDescent, val, unit);
-  str += QString("%3 %1%2 (%4%5)").arg(val, unit).arg(QChar(0x2198)).arg(val2, unit2);
-  if (timeIsValid) {
-    IUnit::self().meter2speed(deltaDescent / deltaTime, val, unit);
-    str += QString(", %1%2").arg(val, unit);
-  }
-
-  return str % "\n";
+  const auto climb = [&stats](qreal delta, const QChar& arrow) {
+    if (delta == NOFLOAT) {
+      return QString(arrow % " -\n");
+    }
+    QString val, unit, val2, unit2;
+    IUnit::self().slope2string(stats.slope(delta), val2, unit2);
+    IUnit::self().meter2elevation(delta, val, unit);
+    QString text = QString("%3 %1%2 (%4%5)").arg(val, unit).arg(arrow).arg(val2, unit2);
+    const qreal rate = stats.climbRate(delta);
+    if (rate != NOFLOAT) {
+      IUnit::self().meter2speed(rate, val, unit);
+      text += QString(", %1%2").arg(val, unit);
+    }
+    return text + "\n";
+  };
+  return str + climb(stats.ascent, QChar(0x2197)) + climb(stats.descent, QChar(0x2198));
 }
 
 QString CGisItemTrk::getInfoTrkPt(const CTrackData::trkpt_t& pt) const {
@@ -680,107 +723,6 @@ QString CGisItemTrk::getInfoTrkPt(const CTrackData::trkpt_t& pt) const {
   return str;
 }
 
-QString CGisItemTrk::getInfoProgress(const CTrackData::trkpt_t& pt) const {
-  QString val, unit;
-
-  QString asc = tr("Ascent") % ": ";
-  if (pt.ascent == NOFLOAT || isTrkElevationInvalid()) {
-    asc += "-";
-  } else {
-    IUnit::self().meter2elevation(pt.ascent, val, unit);
-    const qreal slope = totalAscent ? (pt.ascent * 100 / totalAscent) : 0;
-    asc += QString("%1%2 (%3%)").arg(val, unit).arg(slope, 2, 'f', 0);
-  }
-  asc += ", ";
-
-  QString dsc = tr("Descent") % ": ";
-  if (pt.descent == NOFLOAT || isTrkElevationInvalid()) {
-    dsc += "-";
-  } else {
-    IUnit::self().meter2elevation(pt.descent, val, unit);
-    const qreal slope = totalDescent ? (pt.descent * 100 / totalDescent) : 0;
-    dsc += QString("%1%2 (%3%)").arg(val, unit).arg(slope, 2, 'f', 0);
-  }
-
-  QString dst = tr("Distance") % ": ";
-  if (pt.distance == NOFLOAT) {
-    dst += "-";
-  } else {
-    IUnit::self().meter2distance(pt.distance, val, unit);
-    dst += QString("%1%2 (%3%)").arg(val, unit).arg(pt.distance * 100 / totalDistance, 2, 'f', 0);
-  }
-  dst += ", ";
-
-  QString mov = tr("Moving") % ": ";
-  if (pt.elapsedSeconds == NOFLOAT) {
-    mov += "-";
-  } else {
-    IUnit::self().seconds2time(pt.elapsedSecondsMoving, val, unit);
-    mov +=
-        QString("%1%2 (%3%)").arg(val, unit).arg(pt.elapsedSecondsMoving * 100 / totalElapsedSecondsMoving, 2, 'f', 0);
-  }
-
-  return QString("%1%2\n%3%4").arg(asc, dsc, dst, mov);
-}
-
-QString CGisItemTrk::getInfoRange(const CTrackData::trkpt_t& trkpt1, const CTrackData::trkpt_t& trkpt2) const {
-  QString val, unit;
-  qreal dt = NOFLOAT;
-
-  CTrackData::trkpt_t pt1 = trkpt1;
-  CTrackData::trkpt_t pt2 = trkpt2;
-  if (pt1.idxTotal > pt2.idxTotal) {
-    qSwap(pt1, pt2);
-  }
-
-  if (pt1.time.isValid() && pt2.time.isValid()) {
-    dt = pt2.time.toSecsSinceEpoch() - pt1.time.toSecsSinceEpoch();
-  }
-
-  QString asc = tr("Ascent") % ": ";
-  if ((pt1.ascent == NOFLOAT) || (pt2.ascent == NOFLOAT) || isTrkElevationInvalid()) {
-    asc += "-";
-  } else {
-    const qreal ascent = pt2.ascent - pt1.ascent;
-    IUnit::self().meter2elevation(ascent, val, unit);
-    const qreal slope = totalAscent ? (ascent * 100 / totalAscent) : 0;
-    asc += QString("%1%2 (%3%)").arg(val, unit).arg(slope, 2, 'f', 0);
-
-    if (dt != NOFLOAT) {
-      IUnit::self().meter2speed(ascent / dt, val, unit);
-      asc += QString(", %1%2").arg(val, unit);
-    }
-  }
-  asc += ", ";
-
-  QString dsc = tr("Descent") % ": ";
-  if ((pt1.descent == NOFLOAT) || (pt2.descent == NOFLOAT) || isTrkElevationInvalid()) {
-    dsc += "-";
-  } else {
-    const qreal descent = pt2.descent - pt1.descent;
-    IUnit::self().meter2elevation(descent, val, unit);
-    const qreal slope = totalDescent ? (descent * 100 / totalDescent) : 0;
-    dsc += QString("%1%2 (%3%)").arg(val, unit).arg(slope, 2, 'f', 0);
-
-    if (dt != NOFLOAT) {
-      IUnit::self().meter2speed(descent / dt, val, unit);
-      dsc += QString(", %1%2").arg(val, unit);
-    }
-  }
-
-  QString dsttme = tr("Distance") % ": ";
-  const qreal distance = pt2.distance - pt1.distance;
-  IUnit::self().meter2distance(distance, val, unit);
-  dsttme += QString("%1%2 (%3%)").arg(val, unit).arg(distance * 100 / totalDistance, 2, 'f', 0);
-
-  if (dt != NOFLOAT) {
-    IUnit::self().seconds2time(dt, val, unit);
-    dsttme += ", " % tr("Time") % QString(": %1%2").arg(val, unit);
-  }
-
-  return QString("%1%2\n%3").arg(asc, dsc, dsttme);
-}
-
 qint32 CGisItemTrk::getElevation(qint32 idx) const {
   const CTrackData::trkpt_t* trkpt = trk.getTrkPtByTotalIndex(idx);
   return trkpt != nullptr ? trkpt->ele : NOINT;
@@ -831,6 +773,10 @@ void CGisItemTrk::updateExtremaAndExtensions() {
   limits_t extremaSlope;
   limits_t extremaEle;
   limits_t extremaProgress;
+  limits_t extremaAscentRate;
+  limits_t extremaDescentRate;
+  limits_t extremaSectionAscentRate;
+  limits_t extremaSectionDescentRate;
 
   existingExtensions = QSet<QString>();
   QSet<QString> nonRealExtensions;
@@ -859,9 +805,33 @@ void CGisItemTrk::updateExtremaAndExtensions() {
     }
 
     updateExtrema(extremaSpeed, pt.speed, pos);
-    updateExtrema(extremaEle, pt.ele, pos);
+    updateExtrema(extremaEle, (pt.ele == NOINT) ? NOFLOAT : pt.ele, pos);
     updateExtrema(extremaSlope, pt.slope1, pos);
     updateExtrema(extremaProgress, pt.distance, pos);
+    updateExtrema(extremaAscentRate, pt.ascentRate, pos);
+    updateExtrema(extremaDescentRate, pt.descentRate, pos);
+    updateExtrema(extremaSectionAscentRate, pt.sectionAscentRate, pos);
+    updateExtrema(extremaSectionDescentRate, pt.sectionDescentRate, pos);
+  }
+
+  if (extremaAscentRate.min < extremaAscentRate.max) {
+    existingExtensions << CKnownExtension::internalAscentRate;
+    extrema[CKnownExtension::internalAscentRate] = extremaAscentRate;
+  }
+
+  if (extremaDescentRate.min < extremaDescentRate.max) {
+    existingExtensions << CKnownExtension::internalDescentRate;
+    extrema[CKnownExtension::internalDescentRate] = extremaDescentRate;
+  }
+
+  if (extremaSectionAscentRate.min < extremaSectionAscentRate.max) {
+    existingExtensions << CKnownExtension::internalSectionAscentRate;
+    extrema[CKnownExtension::internalSectionAscentRate] = extremaSectionAscentRate;
+  }
+
+  if (extremaSectionDescentRate.min < extremaSectionDescentRate.max) {
+    existingExtensions << CKnownExtension::internalSectionDescentRate;
+    extrema[CKnownExtension::internalSectionDescentRate] = extremaSectionDescentRate;
   }
 
   if (extremaEle.min < extremaEle.max) {
@@ -911,8 +881,8 @@ void CGisItemTrk::updateSurface() {
   if (propHandler != nullptr) {
     propHandler->setupData();
   }
-  // only the details (Surface tab, color source) and the legend show surfaces, plots and tables don't
-  updateVisuals(eVisualDetails | eVisualColorLegend, "updateSurface()");
+  // only the details (surfaces, color source), the legend and the table of track points show surfaces
+  updateVisuals(eVisualDetails | eVisualColorLegend | eVisualSurface, "updateSurface()");
   // the map shows the surfaces only as color source
   if (CKnownExtension::get(getColorizeSource()).isCategorical()) {
     CSurfaceDbManager::self().triggerCanvasUpdate();
@@ -960,6 +930,151 @@ void CGisItemTrk::consolidatePoints() {
 
     seg.pts.first().unsetFlag(CTrackData::trkpt_t::eFlagSubpt);
     seg.pts.last().unsetFlag(CTrackData::trkpt_t::eFlagSubpt);
+
+    // a point with a description is never hidden; a file may still carry one
+    for (CTrackData::trkpt_t& pt : seg.pts) {
+      if (!pt.desc.isEmpty()) {
+        pt.unsetFlag(CTrackData::trkpt_t::eFlagHidden);
+      }
+    }
+  }
+}
+
+/**
+   @brief Set the ascent and descent per time at each point: the least-squares slope of the elevation over time
+          within ±5 min
+
+   @param lintrk  the visible track points
+ */
+static void deriveWindowRates(const QVector<CTrackData::trkpt_t*>& lintrk) {
+  constexpr qreal kHalfWindow = 300;  // [s]
+
+  // the points with time and elevation: their time [s] and running sums, one more than points
+  QVector<qreal> times;
+  QVector<qreal> sumT = {0};
+  QVector<qreal> sumE = {0};
+  QVector<qreal> sumTT = {0};
+  QVector<qreal> sumTE = {0};
+  QDateTime start;
+  for (CTrackData::trkpt_t* pt : lintrk) {
+    pt->ascentRate = NOFLOAT;
+    pt->descentRate = NOFLOAT;
+    if (!pt->time.isValid() || (pt->ele == NOINT)) {
+      continue;
+    }
+    if (!start.isValid()) {
+      start = pt->time;
+    }
+    const qreal t = start.msecsTo(pt->time) / 1000.0;
+    times << t;
+    sumT << sumT.last() + t;
+    sumE << sumE.last() + pt->ele;
+    sumTT << sumTT.last() + t * t;
+    sumTE << sumTE.last() + t * pt->ele;
+  }
+  if (times.isEmpty()) {
+    return;
+  }
+
+  // the window [first, last) moves along with the points, in the order of their time
+  qint32 first = 0;
+  qint32 last = 0;
+  for (CTrackData::trkpt_t* pt : lintrk) {
+    if (!pt->time.isValid()) {
+      continue;
+    }
+    const qreal t = start.msecsTo(pt->time) / 1000.0;
+    while ((first < times.size()) && (times[first] < t - kHalfWindow)) {
+      first++;
+    }
+    while ((last < times.size()) && (times[last] <= t + kHalfWindow)) {
+      last++;
+    }
+    const qreal n = last - first;
+    const qreal st = sumT[last] - sumT[first];
+    const qreal se = sumE[last] - sumE[first];
+    const qreal stt = sumTT[last] - sumTT[first];
+    const qreal ste = sumTE[last] - sumTE[first];
+    const qreal denom = n * stt - st * st;
+    if ((n >= 3) && (denom > 0)) {
+      const qreal rate = (n * ste - st * se) / denom;
+      pt->ascentRate = qMax(rate, 0.0);
+      pt->descentRate = qMax(-rate, 0.0);
+    }
+  }
+}
+
+/**
+   @brief Set the ascent and descent per time of sections with an even climb
+
+   Elevation over time is simplified to straight pieces (Douglas-Peucker). Each point gets the rate of its piece,
+   breaks included.
+
+   @param lintrk  the visible track points
+ */
+static void deriveSectionRates(const QVector<CTrackData::trkpt_t*>& lintrk) {
+  // the largest deviation [m] of the elevation from a section's straight climb
+  constexpr qreal kMaxEleDeviation = 30;
+
+  // the points with time and elevation: their index into lintrk, time [s] and elevation [m]
+  QVector<qint32> idx;
+  QVector<qreal> times;
+  QVector<qreal> eles;
+  QDateTime start;
+  for (qint32 i = 0; i < lintrk.size(); i++) {
+    lintrk[i]->sectionAscentRate = NOFLOAT;
+    lintrk[i]->sectionDescentRate = NOFLOAT;
+    if (!lintrk[i]->time.isValid() || (lintrk[i]->ele == NOINT)) {
+      continue;
+    }
+    if (!start.isValid()) {
+      start = lintrk[i]->time;
+    }
+    idx << i;
+    times << start.msecsTo(lintrk[i]->time) / 1000.0;
+    eles << lintrk[i]->ele;
+  }
+  if (idx.size() < 2) {
+    return;
+  }
+
+  QVector<bool> isSectionEnd(idx.size(), false);
+  isSectionEnd.first() = true;
+  isSectionEnd.last() = true;
+  QVector<QPair<qint32, qint32>> stack = {{0, qint32(idx.size()) - 1}};
+  while (!stack.isEmpty()) {
+    const auto [first, last] = stack.takeLast();
+    const qreal dt = times[last] - times[first];
+    qreal maxDev = 0;
+    qint32 maxK = -1;
+    for (qint32 k = first + 1; k < last; k++) {
+      const qreal f = dt > 0 ? (times[k] - times[first]) / dt : 0;
+      const qreal dev = qAbs(eles[k] - (eles[first] + f * (eles[last] - eles[first])));
+      if (dev > maxDev) {
+        maxDev = dev;
+        maxK = k;
+      }
+    }
+    if (maxDev > kMaxEleDeviation) {
+      isSectionEnd[maxK] = true;
+      stack << QPair<qint32, qint32>(first, maxK) << QPair<qint32, qint32>(maxK, last);
+    }
+  }
+
+  qint32 first = 0;
+  for (qint32 k = 1; k < idx.size(); k++) {
+    if (!isSectionEnd[k]) {
+      continue;
+    }
+    const qreal dt = times[k] - times[first];
+    if (dt > 0) {
+      const qreal rate = (eles[k] - eles[first]) / dt;
+      for (qint32 i = idx[first]; i <= idx[k]; i++) {
+        lintrk[i]->sectionAscentRate = qMax(rate, 0.0);
+        lintrk[i]->sectionDescentRate = qMax(-rate, 0.0);
+      }
+    }
+    first = k;
   }
 }
 
@@ -1023,11 +1138,15 @@ void CGisItemTrk::deriveSecondaryData() {
       trkpt.elapsedSeconds = trkpt.time.toMSecsSinceEpoch() / 1000.0 - timestampStart;
 
       // ascent descent
-      if (lastEle != NOINT) {
-        qint32 delta = trkpt.ele - lastEle;
+      trkpt.ascent = lastTrkpt->ascent;
+      trkpt.descent = lastTrkpt->descent;
 
-        trkpt.ascent = lastTrkpt->ascent;
-        trkpt.descent = lastTrkpt->descent;
+      if (trkpt.ele == NOINT) {
+        // no elevation: keep the sums, continue from the last valid elevation
+      } else if (lastEle == NOINT) {
+        lastEle = trkpt.ele;
+      } else {
+        qint32 delta = trkpt.ele - lastEle;
 
         if (qAbs(delta) >= ASCENT_THRESHOLD) {
           const qint32 step = (delta / ASCENT_THRESHOLD) * ASCENT_THRESHOLD;
@@ -1071,42 +1190,26 @@ void CGisItemTrk::deriveSecondaryData() {
   for (int p = 0; p < lintrk.size(); p++) {
     CTrackData::trkpt_t& trkpt = *lintrk[p];
 
-    qreal d1 = trkpt.distance;
-    qreal e1 = trkpt.ele;
-    qreal t1 = trkpt.time.toMSecsSinceEpoch() / 1000.0;
-    for (int n = p; n > 0; --n) {
-      CTrackData::trkpt_t& trkpt2 = *lintrk[n];
-      if (trkpt2.ele == NOINT) {
-        continue;
+    // the first point with a value 25m away in direction step, else the farthest one with a value, else trkpt
+    auto pointAt = [&](int step, auto hasValue) -> const CTrackData::trkpt_t& {
+      const CTrackData::trkpt_t* found = &trkpt;
+      for (int n = p; n < lintrk.size() && (step > 0 || n > 0); n += step) {
+        if (!hasValue(*lintrk[n])) {
+          continue;
+        }
+        found = lintrk[n];
+        if (qAbs(found->distance - trkpt.distance) >= 25) {
+          break;
+        }
       }
+      return *found;
+    };
 
-      d1 = trkpt2.distance;
-      e1 = trkpt2.ele;
-      t1 = trkpt2.time.toMSecsSinceEpoch() / 1000.0;
-      if (trkpt.distance - trkpt2.distance >= 25) {
-        break;
-      }
-    }
-
-    qreal d2 = trkpt.distance;
-    qreal e2 = trkpt.ele;
-    qreal t2 = trkpt.time.toMSecsSinceEpoch() / 1000.0;
-    for (int n = p; n < lintrk.size(); ++n) {
-      CTrackData::trkpt_t& trkpt2 = *lintrk[n];
-      if (trkpt2.ele == NOINT) {
-        continue;
-      }
-
-      d2 = trkpt2.distance;
-      e2 = trkpt2.ele;
-      t2 = trkpt2.time.toMSecsSinceEpoch() / 1000.0;
-      if (trkpt2.distance - trkpt.distance >= 25) {
-        break;
-      }
-    }
-
-    if (d1 < d2) {
-      qreal a = qAtan((e2 - e1) / (d2 - d1));
+    auto hasEle = [](const CTrackData::trkpt_t& pt) { return pt.ele != NOINT; };
+    const CTrackData::trkpt_t& ele1 = pointAt(-1, hasEle);
+    const CTrackData::trkpt_t& ele2 = pointAt(1, hasEle);
+    if (hasEle(ele1) && hasEle(ele2) && ele1.distance < ele2.distance) {
+      qreal a = qAtan((ele2.ele - ele1.ele) / (ele2.distance - ele1.distance));
       trkpt.slope1 = a * 360.0 / (2 * M_PI);
       trkpt.slope2 = qTan(trkpt.slope1 * DEG_TO_RAD) * 100;
     } else {
@@ -1114,8 +1217,11 @@ void CGisItemTrk::deriveSecondaryData() {
       trkpt.slope2 = NOFLOAT;
     }
 
-    if (t1 < t2) {
-      trkpt.speed = (d2 - d1) / (t2 - t1);
+    auto hasTime = [](const CTrackData::trkpt_t& pt) { return pt.time.isValid(); };
+    const CTrackData::trkpt_t& time1 = pointAt(-1, hasTime);
+    const CTrackData::trkpt_t& time2 = pointAt(1, hasTime);
+    if (hasTime(time1) && hasTime(time2) && time1.time < time2.time) {
+      trkpt.speed = (time2.distance - time1.distance) / (time1.time.msecsTo(time2.time) / 1000.0);
     } else {
       trkpt.speed = NOFLOAT;
     }
@@ -1129,6 +1235,8 @@ void CGisItemTrk::deriveSecondaryData() {
     }
   }
 
+  deriveWindowRates(lintrk);
+  deriveSectionRates(lintrk);
   if (nullptr != lastTrkpt) {
     timeEnd = lastTrkpt->time;
     totalDistance = lastTrkpt->distance;
@@ -1145,7 +1253,6 @@ void CGisItemTrk::deriveSecondaryData() {
   // make sure we have a graph properties object by now
   if (propHandler == nullptr) {
     propHandler = new CPropertyTrk(*this);
-    limitsGraph1.setSource(CKnownExtension::internalEle);
   } else {
     propHandler->setupData();
   }
@@ -1965,6 +2072,9 @@ void CGisItemTrk::drawColorized(QPainter& p) const {
   colorsPainter.fillRect(colors.rect(), colorsGradient);
 
   const qreal factor = CKnownExtension::get(getColorizeSource()).factor;
+  // once per draw: one range for the whole line, even if it changes meanwhile
+  const qreal limitLow = getColorizeLimitLow();
+  const qreal limitHigh = getColorizeLimitHigh();
 
   for (const CTrackData::trkseg_t& segment : trk.segs) {
     const CTrackData::trkpt_t* ptPrev = nullptr;
@@ -1979,8 +2089,7 @@ void CGisItemTrk::drawColorized(QPainter& p) const {
         continue;
       }
 
-      float colorAt =
-          (factor * valueFunc(pt) - getColorizeLimitLow()) / (getColorizeLimitHigh() - getColorizeLimitLow());
+      float colorAt = (factor * valueFunc(pt) - limitLow) / (limitHigh - limitLow);
       colorAt = qMin(qMax(colorAt, 0.f), 1.f);
 
       const QColor& colorEnd = colors.pixel(0, ((1.f - colorAt) * 255.f));
@@ -2006,12 +2115,26 @@ void CGisItemTrk::drawColorized(QPainter& p) const {
   }
 }
 
+ILimitStore& CGisItemTrk::sharedColorLimits() {
+  static CLimitShared shared("TrackDetails/Style");
+  return shared;
+}
+
+/** @return @p val in the shown unit; the extrema of the slope are in degrees */
+static qreal shownExtremum(const QString& source, qreal val) {
+  if (source == CKnownExtension::internalSlope) {
+    QString unit;
+    IUnit::self().slope2unit(val, val, unit);
+  }
+  return val;
+}
+
 qreal CGisItemTrk::getMin(const QString& source) const {
   const CKnownExtension ext = CKnownExtension::get(source);
   if (ext.isCategorical()) {
     return ext.minimum;
   }
-  return extrema.value(source).min * ext.factor;
+  return extrema.contains(source) ? shownExtremum(source, extrema.value(source).min * ext.factor) : NOFLOAT;
 }
 
 qreal CGisItemTrk::getMax(const QString& source) const {
@@ -2019,7 +2142,7 @@ qreal CGisItemTrk::getMax(const QString& source) const {
   if (ext.isCategorical()) {
     return ext.maximum;
   }
-  return extrema.value(source).max * ext.factor;
+  return extrema.contains(source) ? shownExtremum(source, extrema.value(source).max * ext.factor) : NOFLOAT;
 }
 
 qreal CGisItemTrk::getMinProp(const QString& source) const {
@@ -2056,18 +2179,18 @@ QStringList CGisItemTrk::getExistingDataSources() const {
 
 void CGisItemTrk::setColorizeSource(QString src) {
   if (src != getColorizeSource()) {
-    colorSourceLimit.setSource(src);
+    colorLimit = &colorLimits.get(src);
     updateHistory(eVisualColorLegend | eVisualDetails);
   }
 }
 
 void CGisItemTrk::setColorizeLimitLow(qreal limit) {
-  colorSourceLimit.setMin(limit);
+  colorLimit->setMin(limit);
   updateHistory(eVisualColorLegend | eVisualDetails);
 }
 
 void CGisItemTrk::setColorizeLimitHigh(qreal limit) {
-  colorSourceLimit.setMax(limit);
+  colorLimit->setMax(limit);
   updateHistory(eVisualColorLegend | eVisualDetails);
 }
 
@@ -2321,7 +2444,7 @@ bool CGisItemTrk::setMode(mode_e m, const QString& owner) {
   CCanvas::triggerCompleteUpdate(CCanvas::eRedrawGis);
 
   if (!dlgDetails.isNull()) {
-    dlgDetails->enableTabFilter();
+    dlgDetails->updateTools();
   }
 
   return true;
@@ -2462,12 +2585,10 @@ bool CGisItemTrk::setMouseFocusByTime(quint32 time, focusmode_e fmode, const QSt
   const CTrackData::trkpt_t* newPointOfFocus = nullptr;
 
   if (time != NOTIME) {
-    /// @todo: optimize search by single out segment and then do a binary search
-
-    qreal delta = totalElapsedSeconds;
+    qreal delta = std::numeric_limits<qreal>::max();
 
     for (const CTrackData::trkpt_t& pt : trk) {
-      if (pt.isHidden()) {
+      if (pt.isHidden() || !pt.time.isValid()) {
         continue;
       }
 
@@ -2475,8 +2596,6 @@ bool CGisItemTrk::setMouseFocusByTime(quint32 time, focusmode_e fmode, const QSt
       if (d <= delta) {
         newPointOfFocus = &pt;
         delta = d;
-      } else {
-        break;
       }
     }
   }
@@ -2736,6 +2855,60 @@ void CGisItemTrk::publishMouseFocusNormalMode(const CTrackData::trkpt_t* pt, foc
 void CGisItemTrk::changed(const QString& what, const QString& icon) {
   IGisItem::changed(what, icon);
   updateVisuals(eVisualAll, "changed()");
+}
+
+void CGisItemTrk::setScenarioId(const QString& id) {
+  if (id == scenarioId) {
+    return;
+  }
+  scenarioId = id;
+  if (!isOnDevice()) {
+    // the project sorts its items again while the map can be drawing them
+    QMutexLocker lock(&mutexItems);
+    // a scenario change is no history change: save it without a new history entry
+    IGisItem::updateHistory();
+  }
+}
+
+void CGisItemTrk::selectScenario(const QString& id) {
+  if (CTrkScenarioStore::self().get(scenarioId).id == id) {
+    return;
+  }
+  if (!dlgDetails.isNull()) {
+    // a marked range would be lost with the graph it was started in
+    if (getMode() == eModeNormal && dlgDetails->askUnsavedScenario()) {
+      dlgDetails->selectScenario(id);
+    }
+    return;
+  }
+  setScenarioId(id);
+  // the profile on the map has the limits of the scenario
+  updateGraphs();
+}
+
+const CTrkScenario& CGisItemTrk::getScenario() const {
+  return dlgDetails.isNull() ? CTrkScenarioStore::self().get(scenarioId).scenario : dlgDetails->getScenario();
+}
+
+void CGisItemTrk::setScenarioLimit(const QString& source, const CTrkScenario::limit_t& limit) {
+  if (!dlgDetails.isNull()) {
+    dlgDetails->setScenarioLimit(source, limit);
+  }
+}
+
+void CGisItemTrk::updateGraphs() {
+  for (INotifyTrk* visual : std::as_const(registeredVisuals)) {
+    if (visual->mask & eVisualPlot) {
+      visual->updateData();
+    }
+  }
+}
+
+void CGisItemTrk::selectHistory(int idx) {
+  // preserve the current scenario id over a history change
+  const QString id = scenarioId;
+  IGisItem::selectHistory(idx);
+  setScenarioId(id);
 }
 
 void CGisItemTrk::updateHistory(quint32 visuals) {

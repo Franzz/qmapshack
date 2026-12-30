@@ -76,7 +76,7 @@ A page uses the parts it needs, in this order:
 
 | Rule | Check |
 |---|---|
-| A new page is listed in `doc/en/index.md`. | Sphinx |
+| A new page is listed in `doc/en/index.md` or in its overview page (`quickstart.md`, `concepts.md`). | Sphinx |
 | A page has exactly one title (`#`). | build |
 | The file name is lower case letters, digits and hyphens: `track-filters.md`. | build |
 | The file is UTF-8 and contains no tab characters. | build |
@@ -146,6 +146,15 @@ The graphs of a track.
 ```
 ````
 
+An image wider than the page, such as a whole dialog, gets a width. The page then shrinks it, and a click opens it
+at full size. A figure takes `:width:` the same way.
+
+````
+```{image} ../images/track-details/track-details-dialog.png
+:width: 100%
+```
+````
+
 | Rule | Check |
 |---|---|
 | The image exists. | Sphinx |
@@ -179,7 +188,7 @@ When a table needs a caption, use `{table}`:
 ## Links
 
 Link to another page by its file name: `[Concepts](concepts.md)`. Link to a heading of a page with
-`#` and the heading text in lower case, words joined by hyphens: `[Projects](concepts.md#projects)`.
+`#` and the heading text in lower case, words joined by hyphens: `[Stacking maps](quickstart-maps.md#stacking-maps)`.
 Only headings of levels 1–3 can be linked.
 
 Write external links as references and list them at the end of the page:
@@ -244,7 +253,7 @@ words: spelling and the Words and Names tables. A German page follows its Englis
 | Write a label exactly as the German QMapShack shows it (`src/qmapshack/locale/qmapshack_de.ts`). | review |
 | Write a key as Qt names it in German: **Strg**, **Umschalt**, **Hoch**, **Herunter**, **Links**, **Rechts**. | review |
 | Use the words of the German user interface: *Bereich* for a panel, *Gebiet* for an area item, *Wegpunkt*, *Track*, *Route*. | review |
-| Call a button *Knopf*, not *Schaltfläche*. | review |
+| Call a button *Schaltfläche*, not *Knopf*. | review |
 
 ## Before the pull request
 

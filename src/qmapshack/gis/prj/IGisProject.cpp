@@ -198,10 +198,10 @@ bool IGisProject::askBeforClose() {
 
     if (res == QMessageBox::Save) {
       // some project cannot be saved
-      if (canSave()) {
-        save();
-      } else {
-        saveAs();
+      const bool saved = canSave() ? save() : saveAs();
+      if (!saved) {
+        // closing now would lose the changes
+        return true;
       }
     }
   }
@@ -274,8 +274,21 @@ void IGisProject::setDetailsSetup(qint32 id) {
   }
   detailsSetup = id;
   if (!isOnDevice()) {
+    // the items are sorted again while the map can be drawing them
+    QMutexLocker lock(&IGisItem::mutexItems);
     setChanged();
   }
+}
+
+void IGisProject::selectDetailsSetup(qint32 id) {
+  if (CDetailsPrj::setupIdOf(*this) == id) {
+    return;
+  }
+  if (!dlgDetails.isNull()) {
+    dlgDetails->selectSetup(id);
+    return;
+  }
+  setDetailsSetup(id);
 }
 
 void IGisProject::setSortingFolder(sorting_folder_e s) {
@@ -291,7 +304,7 @@ void IGisProject::setSortingFolder(sorting_folder_e s) {
   }
 }
 
-void IGisProject::setChanged() {
+void IGisProject::postAutoActions() {
   if (isAutoSave()) {
     if (!autoSavePending) {
       autoSavePending = true;
@@ -305,13 +318,20 @@ void IGisProject::setChanged() {
       CGisWorkspace::self().postEventForWks(new CEvtA2WSync(getKey()));
     }
   }
+}
+
+void IGisProject::setChanged() {
+  // Saving a project with items still missing destroys its file. The load thread catches up when it is done.
+  if (!isLoading()) {
+    postAutoActions();
+  }
   updateDecoration(eMarkChanged, eMarkNone);
   updateItems();
 }
 
 void IGisProject::setAutoSave(bool on) {
   // make sure project is saved one more time to remove autoSave flag in storage
-  if (!on && IWksItem::isAutoSave()) {
+  if (!on && IWksItem::isAutoSave() && !isLoading()) {
     CGisWorkspace::self().postEventForWks(new CEvtA2WSave(getKey()));
   }
 

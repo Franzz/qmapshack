@@ -410,14 +410,15 @@ void CDemDraw::getSlopeAt(const QPolygonF& pos, QPolygonF& slope) {
 
 void CDemDraw::getElevationAt(SGisLine& line) {
   QMutexLocker lock(&CDemItem::mutexActiveDems);
-  line.updateElevation(this);
+  line.fillMissingElevation(this);
 }
 
 void CDemDraw::drawt(buffer_t& currentBuffer) {
-  // iterate over all active dems and call the draw method
+  // last in the list first: each DEM erases what is below its data, so where DEMs overlap the first in the list
+  // is drawn, as getElevationAt() takes its value
   CDemItem::mutexActiveDems.lock();
   if (demList) {
-    for (int i = 0; i < demList->count(); i++) {
+    for (int i = demList->count() - 1; i >= 0; i--) {
       CDemItem* item = demList->item(i);
 
       if (!item || !item->isActivated()) {
@@ -427,6 +428,12 @@ void CDemDraw::drawt(buffer_t& currentBuffer) {
       item->setProcessing(true);
       item->getDemFile()->draw(currentBuffer);
       item->setProcessing(false);
+    }
+    for (int i = 0; i < demList->count(); i++) {
+      CDemItem* item = demList->item(i);
+      if (item && item->isActivated()) {
+        item->getDemFile()->drawLegend(currentBuffer);
+      }
     }
   }
   CDemItem::mutexActiveDems.unlock();

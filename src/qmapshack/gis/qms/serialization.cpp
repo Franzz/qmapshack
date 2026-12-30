@@ -24,12 +24,13 @@
 #include "gis/prj/IGisProject.h"
 #include "gis/rte/CGisItemRte.h"
 #include "gis/trk/CGisItemTrk.h"
+#include "gis/trk/CKnownExtension.h"
 #include "gis/wpt/CGisItemWpt.h"
-#include "helpers/CLimit.h"
 #include "helpers/CThread.h"
 #include "helpers/CValue.h"
 
-#define VER_TRK quint8(7)
+// version 10: development versions only, without a scenario id
+#define VER_TRK quint8(11)
 #define VER_WPT quint8(4)
 #define VER_RTE quint8(4)
 #define VER_AREA quint8(2)
@@ -49,7 +50,6 @@
 #define VER_HIST_EVT quint8(3)
 #define VER_ITEM quint8(3)
 #define VER_CVALUE quint8(1)
-#define VER_CLIMIT quint8(1)
 #define VER_ENERGYCYCLE quint8(1)
 
 #define MAGIC_SIZE 10
@@ -461,20 +461,6 @@ QDataStream& operator>>(QDataStream& stream, CValue& v) {
   return stream;
 }
 
-QDataStream& operator<<(QDataStream& stream, const CLimit& l) {
-  stream << VER_CLIMIT << quint8(l.mode) << l.source << l.minUser << l.maxUser;
-  return stream;
-}
-
-QDataStream& operator>>(QDataStream& stream, CLimit& l) {
-  quint8 version, mode;
-
-  stream >> version >> mode >> l.source >> l.minUser >> l.maxUser;
-  l.mode = CLimit::mode_e(mode);
-
-  return stream;
-}
-
 QDataStream& operator<<(QDataStream& stream, const CEnergyCycling::energy_set_t& e) {
   stream << VER_ENERGYCYCLE << e.driverWeight << e.bikeWeight << e.airDensity << e.windSpeedIndex << e.windSpeed
          << e.windPositionIndex << e.frontalArea << e.windDragCoeff << e.groundIndex << e.rollingCoeff << e.pedalCadence
@@ -511,17 +497,24 @@ QDataStream& CGisItemTrk::operator>>(QDataStream& stream) const {
   out << rating;
   out << keywords;
 
-  out << colorSourceLimit;
+  // the colorize source, and its limits for versions before 9
+  colorLimits.writeSingle(out, getColorizeSource());
   out << lineScale;
   out << showArrows;
 
-  out << limitsGraph1;
-  out << limitsGraph2;
-  out << limitsGraph3;
+  // read by versions before 8 only
+  for (const QString& source :
+       {CKnownExtension::internalEle, CKnownExtension::internalSpeedDist, CKnownExtension::internalProgress}) {
+    graphLimits.writeSingle(out, source);
+  }
 
   out << energyCycling.getEnergyTrkSet();
 
   out << trk.segs;
+
+  graphLimits.write(out);
+  colorLimits.write(out);
+  out << scenarioId;
 
   stream.writeRawData(MAGIC_TRK, MAGIC_SIZE);
   stream << VER_TRK;
@@ -569,6 +562,7 @@ QDataStream& CGisItemTrk::operator<<(QDataStream& stream) {
     in >> keywords;
   }
 
+  colorLimits.reset();
   if (version > 1 && version <= 4) {
     QString colorSource;
     in >> colorSource;
@@ -577,12 +571,10 @@ QDataStream& CGisItemTrk::operator<<(QDataStream& stream) {
     in >> limitLow;
     in >> limitHigh;
 
-    colorSourceLimit.source = colorSource;
-    colorSourceLimit.mode = CLimit::eModeAuto;
-    colorSourceLimit.minUser = limitLow;
-    colorSourceLimit.maxUser = limitHigh;
+    // used in automatic mode only, it needs no stored limits
+    colorLimit = &colorLimits.get(colorSource);
   } else if (version > 4) {
-    in >> colorSourceLimit;
+    colorLimit = &colorLimits.get(colorLimits.readSingle(in));
   }
 
   if (version > 2) {
@@ -590,10 +582,11 @@ QDataStream& CGisItemTrk::operator<<(QDataStream& stream) {
     in >> showArrows;
   }
 
+  graphLimits.reset();
   if (version > 3) {
-    in >> limitsGraph1;
-    in >> limitsGraph2;
-    in >> limitsGraph3;
+    for (int i = 0; i < 3; i++) {
+      graphLimits.readSingle(in);
+    }
   }
 
   if (version > 5) {
@@ -604,6 +597,27 @@ QDataStream& CGisItemTrk::operator<<(QDataStream& stream) {
 
   trk.segs.clear();
   in >> trk.segs;
+
+  if (version > 7) {
+    // replaces the three records for older versions
+    graphLimits.read(in);
+  } else {
+    graphLimits.dropUnusedRanges();
+  }
+  // older versions have limits for the speed over time, too
+  graphLimits.merge(CKnownExtension::internalSpeedTime, CKnownExtension::internalSpeedDist);
+  // the default of older versions
+  graphLimits.dropAutoMode();
+  if (version > 8) {
+    // replaces the record for older versions
+    colorLimits.read(in);
+  } else {
+    colorLimits.dropUnusedRanges();
+  }
+  scenarioId.clear();
+  if (version > 10) {
+    in >> scenarioId;
+  }
 
   /* [Issue #408] Export of a database is broken
 
@@ -911,7 +925,8 @@ QDataStream& IGisProject::operator<<(QDataStream& stream) {
     qint8 tmp;
     stream >> tmp;
     noCorrelation = (tmp & eFlagNoCorrelation) != 0;
-    setAutoSave((tmp & eFlagAutoSave) != 0);
+    // only the flag: IGisProject::setAutoSave() would save the project before its items are loaded
+    IWksItem::setAutoSave((tmp & eFlagAutoSave) != 0);
     invalidDataOk = (tmp & eFlagInvalidDataOk) != 0;
     setAutoSyncToDev((tmp & eFlagAutoSyncToDev) != 0);
     updateDecoration();
@@ -1021,6 +1036,9 @@ QDataStream& IGisProject::operator<<(QDataStream& stream) {
             return;
           }
           blockUpdateItems(false);
+          if (isChanged()) {
+            postAutoActions();
+          }
         },
         Qt::BlockingQueuedConnection);
     if (threadLoadPoject == nullptr || threadLoadPoject->isInterruptionRequested()) {
@@ -1133,7 +1151,8 @@ QDataStream& CDBProject::operator<<(QDataStream& stream) {
     qint8 tmp;
     stream >> tmp;
     noCorrelation = (tmp & eFlagNoCorrelation) != 0;
-    setAutoSave((tmp & eFlagAutoSave) != 0);
+    // only the flag: IGisProject::setAutoSave() would save the project before its items are loaded
+    IWksItem::setAutoSave((tmp & eFlagAutoSave) != 0);
     invalidDataOk = (tmp & eFlagInvalidDataOk) != 0;
     setAutoSyncToDev((tmp & eFlagAutoSyncToDev) != 0);
     updateDecoration();

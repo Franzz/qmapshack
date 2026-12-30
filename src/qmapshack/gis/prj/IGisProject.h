@@ -103,7 +103,7 @@ class IGisProject : public IWksItem {
 
      If the project is closed, the user is asked if the project should be saved and saved on user request.
 
-     @return True if the operation is aborted. False on "save" and "no".
+     @return True if the project must stay open: the user aborted, or saving failed or was canceled
    */
   bool askBeforClose();
 
@@ -192,7 +192,10 @@ class IGisProject : public IWksItem {
 
   /// id of the setup for the project details, see CDetailsPrj; in files the field of the old roadbook mode
   qint32 getDetailsSetup() const { return detailsSetup; }
+  /** @brief Only store the id, open project details do not follow */
   void setDetailsSetup(qint32 id);
+  /** @brief Select a setup for the project details and show it if they are open */
+  void selectDetailsSetup(qint32 id);
 
   sorting_folder_e getSortingFolder() const { return sortingFolder; }
 
@@ -519,6 +522,9 @@ class IGisProject : public IWksItem {
   QPointer<CThread> threadLoadPoject;
 
  private:
+  /// Post the automatic save and the automatic sync to the devices, if switched on
+  void postAutoActions();
+
   /**
    * @brief Delete the project as soon as no thread is using it anymore.
    *

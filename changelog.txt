@@ -1,5 +1,37 @@
 V1.XX.X
 
+V1.24.0
+[QMS-1166] Allow configuring custom keyboard shortcuts (part 2)
+[QMS-1316] Allow use of elevation provided by BRouter
+[QMS-1435] Fix: Uncaught ReferenceError: visibleTiles is not defined when opening a project's details
+[QMS-1436] Fix: Track graphs and range info go wrong around hidden points, value gaps and limits
+[QMS-1439] Track graphs: limits belong to the value; graphs and style: mode as combobox
+[QMS-1441] Track details: clearer selection of the track's color in the tab "Style"
+[QMS-1443] Track details: table of track points keeps selection and column widths
+[QMS-1444] Track details: select columns and rows in the table of track points
+[QMS-1451] Fix: Track ascent and descent show huge numbers after a point without elevation
+[QMS-1453] Track details: one list of track point infos and attached waypoints along the track
+[QMS-1455] Track details: overview map with the map behind the track and a view around the point
+[QMS-1457] Track details: one filter parameter area under the list of filters
+[QMS-1459] Track details: graphs and information arranged freely and saved as scenarios
+[QMS-1489] macOS build scripts maintenance: Build with latest stable PROJ/GDAL/Routino releases
+[QMS-1491] Documentation images: frames in yellow and blue, around several widgets
+[QMS-1494] Help in a window of its own instead of a dock widget
+[QMS-1496] Project details: smaller improvements
+[QMS-1498] Track details: smaller fixes and improvements
+[QMS-1501] Tracks: ascent and descent per hour as derived values
+[QMS-1502] Fix: BRouter tile selection: tiles have incorrect pattern
+[QMS-1506] DEM: draw only the first DEM in the list where DEMs overlap
+[QMS-1508] Set the scenario of several tracks and the setup of several projects at once
+[QMS-1510] Fix: Forms lose widgets when saved in Qt Designer
+[QMS-1512] Track details: context menu for selected points and ranges in the table of track points
+[QMS-1516] Fix: Garmin waypoint files (Locations.fit) load as an empty project
+[QMS-1523] Fix: Crash when a new map or DEM file appears in a watched folder while the map is drawn
+[QMS-1525] Documentation images: numbered marks the text can refer to
+[QMS-1527] Documentation: improve several pages
+[QMS-1529] Fix: Track and project details: map stays incomplete if tiles take long to download
+[QMS-1531] Documentation: how maps and elevation data work
+
 V1.23.0
 [QMS-1339] Documentation: English and German complete text revision
 [QMS-1343] Garmin maps: marine charts with depths, lights and buoys, highway shields, POI addresses and symbols

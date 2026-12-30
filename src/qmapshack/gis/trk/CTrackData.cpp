@@ -1,5 +1,7 @@
 #include "gis/trk/CTrackData.h"
 
+#include <QtMath>
+
 #include "gis/IGisLine.h"
 
 const QMap<CTrackData::trkpt_t::act10_e, CTrackData::trkpt_t::act20_e> CTrackData::trkpt_t::act1to2{
@@ -108,8 +110,10 @@ void CTrackData::getPolyline(SGisLine& l) const {
     if (!pt.isHidden()) {
       if (pt.hasFlag(trkpt_t::eFlagSubpt)) {
         l.last().subpts << IGisLine::subpt_t(pt.radPoint());
+        l.last().subpts.last().ele = pt.ele;
       } else {
         l << IGisLine::point_t(pt.radPoint());
+        l.last().ele = pt.ele;
       }
     }
   }
@@ -157,6 +161,34 @@ void CTrackData::getPolylineDeg(QPolygonF& l) const {
   }
 }
 
+qreal CTrackData::range_stats_t::slope(qreal delta) const {
+  if ((delta == NOFLOAT) || (distance == NOFLOAT) || (distance <= 0)) {
+    return NOFLOAT;
+  }
+  return qRadiansToDegrees(qAtan(delta / distance));
+}
+
+qreal CTrackData::range_stats_t::climbRate(qreal climb) const {
+  return climb < 10 * ASCENT_THRESHOLD ? NOFLOAT : perSecond(climb);
+}
+
+CTrackData::range_stats_t CTrackData::getRangeStats(const trkpt_t& pt1, const trkpt_t& pt2) {
+  const bool isForward = pt1.idxTotal <= pt2.idxTotal;
+  const trkpt_t& first = isForward ? pt1 : pt2;
+  const trkpt_t& last = isForward ? pt2 : pt1;
+  const auto delta = [](qreal from, qreal to) { return ((from == NOFLOAT) || (to == NOFLOAT)) ? NOFLOAT : to - from; };
+
+  range_stats_t stats;
+  stats.distance = delta(first.distance, last.distance);
+  stats.ascent = delta(first.ascent, last.ascent);
+  stats.descent = delta(first.descent, last.descent);
+  if (first.time.isValid() && last.time.isValid()) {
+    const qint64 seconds = last.time.toSecsSinceEpoch() - first.time.toSecsSinceEpoch();
+    stats.seconds = (seconds < 0) ? NOFLOAT : seconds;
+  }
+  return stats;
+}
+
 bool CTrackData::isTrkPtFirstVisible(qint32 idxTotal) const {
   for (const trkpt_t& pt : *this) {
     if ((pt.idxTotal < idxTotal)) {
@@ -167,6 +199,38 @@ bool CTrackData::isTrkPtFirstVisible(qint32 idxTotal) const {
       return true;
     }
   }
+  return true;
+}
+
+bool CTrackData::getVisibleRange(const trkpt_t*& pt1, const trkpt_t*& pt2) const {
+  if ((nullptr == pt1) || (nullptr == pt2)) {
+    return false;
+  }
+
+  const qint32 idx1 = qMin(pt1->idxTotal, pt2->idxTotal);
+  const qint32 idx2 = qMax(pt1->idxTotal, pt2->idxTotal);
+
+  const trkpt_t* first = nullptr;
+  const trkpt_t* last = nullptr;
+  for (const trkpt_t& pt : *this) {
+    if (pt.idxTotal > idx2) {
+      break;
+    }
+    if ((pt.idxTotal < idx1) || pt.isHidden()) {
+      continue;
+    }
+    if (nullptr == first) {
+      first = &pt;
+    }
+    last = &pt;
+  }
+
+  if (nullptr == first) {
+    return false;
+  }
+
+  pt1 = first;
+  pt2 = last;
   return true;
 }
 

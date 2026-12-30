@@ -26,6 +26,10 @@ class CTrackData {
       slope1 = NOFLOAT;
       slope2 = NOFLOAT;
       speed = NOFLOAT;
+      ascentRate = NOFLOAT;
+      descentRate = NOFLOAT;
+      sectionAscentRate = NOFLOAT;
+      sectionDescentRate = NOFLOAT;
       idxVisible = NOIDX;
       valid = 0;
     }
@@ -151,21 +155,25 @@ class CTrackData {
 
     act20_e activity = eAct20None;
     quint32 valid = 0;
-    qint32 idxTotal = NOIDX;              //< index within the complete track
-    qint32 idxVisible;                    //< offset into lineSimple
-    qreal deltaDistance;                  //< the distance to the last point
-    qreal distance;                       //< the distance from the start of the track
-    qreal ascent;                         //< the ascent from the start of the track
-    qreal descent;                        //< the descent from the start of the track
-    qreal slope1;                         //< the slope [°] over several points close by
-    qreal slope2;                         //< the slope [%] over several points close by
-    qreal speed;                          //< the speed over several points close by
-    qint8 surfaceClass = -1;              /**< surface class (CSurface::class_e) from a surface database, -1: none */
-    qint8 surfaceWay = -1;                /**< way type (CSurface::waytype_e), -1: none */
-    qint8 surfaceLabel = -1;              /**< detailed surface (CSurface::label_e), -1: none */
-    qreal elapsedSeconds;                 //< the seconds since the start of the track
-    qreal elapsedSecondsMoving;           //< the seconds since the start of the track with moving speed
-    IGisItem::key_t keyWpt;               //< the key of an attached waypoint
+    qint32 idxTotal = NOIDX;     //< index within the complete track
+    qint32 idxVisible;           //< offset into lineSimple
+    qreal deltaDistance;         //< the distance to the last point
+    qreal distance;              //< the distance from the start of the track
+    qreal ascent;                //< the ascent from the start of the track
+    qreal descent;               //< the descent from the start of the track
+    qreal slope1;                //< the slope [°] over several points close by
+    qreal slope2;                //< the slope [%] over several points close by
+    qreal speed;                 //< the speed over several points close by
+    qreal ascentRate;            /**< the rising vertical speed [m/s] within +-5 min, 0 while falling */
+    qreal descentRate;           /**< the falling vertical speed [m/s] within +-5 min, 0 while rising */
+    qreal sectionAscentRate;     /**< the rising vertical speed [m/s] of the point's section, 0 while falling */
+    qreal sectionDescentRate;    /**< the falling vertical speed [m/s] of the point's section, 0 while rising */
+    qint8 surfaceClass = -1;     /**< surface class (CSurface::class_e) from a surface database, -1: none */
+    qint8 surfaceWay = -1;       /**< way type (CSurface::waytype_e), -1: none */
+    qint8 surfaceLabel = -1;     /**< detailed surface (CSurface::label_e), -1: none */
+    qreal elapsedSeconds;        //< the seconds since the start of the track
+    qreal elapsedSecondsMoving;  //< the seconds since the start of the track with moving speed
+    IGisItem::key_t keyWpt;      //< the key of an attached waypoint
     QHash<QString, QVariant> extensions;  //< track point extensions
 
     static const QMap<act10_e, act20_e> act1to2;
@@ -179,6 +187,26 @@ class CTrackData {
 
     bool isEmpty() const { return pts.isEmpty(); }
   };
+
+  /** What lies between two track points; NOFLOAT: unknown */
+  struct range_stats_t {
+    /** @return @p delta per second, NOFLOAT without a time that passed */
+    qreal perSecond(qreal delta) const {
+      return ((delta == NOFLOAT) || (seconds == NOFLOAT) || (seconds <= 0)) ? NOFLOAT : delta / seconds;
+    }
+    /** @return @p climb metres per second, NOFLOAT below 50 m: too few steps of ASCENT_THRESHOLD */
+    qreal climbRate(qreal climb) const;
+    /** @return slope [°] of @p delta metres over the distance, NOFLOAT without a distance */
+    qreal slope(qreal delta) const;
+
+    qreal distance = NOFLOAT;
+    qreal ascent = NOFLOAT;
+    qreal descent = NOFLOAT;
+    qreal seconds = NOFLOAT; /**< also unknown if the time runs backwards */
+  };
+
+  /** @return the statistics from the first to the second of the two points along the track, given in any order */
+  static range_stats_t getRangeStats(const trkpt_t& pt1, const trkpt_t& pt2);
 
   CTrackData() {}
 
@@ -226,6 +254,14 @@ class CTrackData {
      @return True if it is the first one visible
    */
   bool isTrkPtFirstVisible(qint32 idxTotal) const;
+
+  /**
+     @brief Narrow a range to its first and last visible point
+     @param pt1  One end of the range, hidden or not; the first visible point on return
+     @param pt2  The other end; the last visible point on return
+     @return False if the range has no visible point; pt1 and pt2 are unchanged then.
+   */
+  bool getVisibleRange(const trkpt_t*& pt1, const trkpt_t*& pt2) const;
 
   const trkpt_t* getTrkPtByCondition(std::function<bool(const trkpt_t&)> cond) const;
   trkpt_t* getTrkPtByCondition(std::function<bool(const trkpt_t&)> cond);

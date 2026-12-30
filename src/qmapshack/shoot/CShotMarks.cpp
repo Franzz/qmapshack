@@ -21,6 +21,8 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QDockWidget>
+#include <QFont>
+#include <QHash>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -50,8 +52,14 @@
 
 namespace {
 const QColor kRed(255, 0, 0, 200);
+/** A frame's other colors, to tell groups apart. */
+const QHash<QString, QColor> kFrameColors = {{"yellow", QColor(255, 230, 0, 230)}, {"blue", QColor(74, 168, 255, 230)}};
 const QColor kDisc(255, 0, 0, 70);
 const QColor kLight(255, 255, 255, 190);
+/** A number's disc, solid; `.qms-num` in doc/_static/qms-layout.css has the same color. */
+const QColor kNumber(215, 0, 0);
+/** A number's disc [px]. */
+constexpr qreal kNumberRadius = 12.0;
 constexpr qreal kLine = 3.0;
 constexpr qreal kOutline = 2.0;
 /** A frame's see-through band, so it is no widget border [px]. */
@@ -66,8 +74,8 @@ constexpr qint32 kSpot = 2 * kThin;
 /** @return a disc's radius on @p area: by the shorter side, so a disc on a long, thin target stays a spot */
 qreal discRadius(const QRectF& area) { return qMax(14.0, qMin(area.width(), area.height()) / 2.0 + 6.0); }
 
-const QSet<QString> kKeys = {"root",  "widget", "part",   "row",  "action", "button", "between",
-                             "shape", "tail",   "cursor", "name", "lat",    "lon"};
+const QSet<QString> kKeys = {"root",   "widget", "part",  "row",  "action", "button", "between", "shape", "tail",
+                             "cursor", "color",  "group", "name", "lat",    "lon",    "number",  "at"};
 
 /** Reaches QSlider's protected initStyleOption(), which the style needs for the handle's geometry. */
 struct CSliderAccess : QSlider {
@@ -480,7 +488,22 @@ QString placeOn(const CShotMarks::mark_t& mark, QWidget* shot, CShotMarks::place
     return closed(out, "it is hidden");
   }
   out.window = widget->window();
-  return placePart(mark, widget, out);
+  problem = placePart(mark, widget, out);
+  // A group's frame goes around all its widgets.
+  for (const QString& address : mark.group) {
+    if (!problem.isEmpty()) {
+      break;
+    }
+    QWidget* member = CShotAddress::resolveUnique(root, address, problem);
+    if (nullptr == member) {
+      return notResolved(root, address, problem, out);
+    }
+    if (!member->isVisibleTo(member->window())) {
+      return closed(out, QString("%1 is hidden").arg(address));
+    }
+    out.area = out.area.united(globalRect(member));
+  }
+  return problem;
 }
 
 /** @return the outline of a mouse cursor, its hotspot at the origin */
@@ -528,10 +551,11 @@ QPointF edgeToward(const QRectF& area, const QPointF& tail) {
 }
 
 struct drawing_t {
-  QPainterPath halo;   /**< filled see-through red under the rest: a frame's band, a cursor's glow */
+  QPainterPath halo;   /**< filled see-through under the rest: a frame's band in its color, a cursor's glow red */
   QPainterPath fill;   /**< filled in red, see-through for a disc */
   QPainterPath stroke; /**< stroked in red */
   QPainterPath detail; /**< drawn light over the red: a hand's fingers */
+  QPainterPath digits; /**< filled white over the red: a number */
   QRectF bounds;
 };
 
@@ -572,6 +596,20 @@ drawing_t drawingOf(const CShotMarks::placed_t& placed, const QPoint& origin, co
     d.stroke.lineTo(head - unit * length);
     d.fill.addPolygon(
         QPolygonF({head, head - unit * length + normal * width, head - unit * length - normal * width, head}));
+  } else if ("number" == shape) {
+    QPointF centre = area.topLeft() + QPointF(mark.at.x() * area.width(), mark.at.y() * area.height());
+    // As a frame: where the image ends first, along the image's edge.
+    if (fit.isValid() && fit.contains(area)) {
+      constexpr qreal margin = kNumberRadius + kOutline;
+      centre.setX(qMax(fit.left() + margin, qMin(fit.right() - margin, centre.x())));
+      centre.setY(qMax(fit.top() + margin, qMin(fit.bottom() - margin, centre.y())));
+    }
+    d.fill.addEllipse(centre, kNumberRadius, kNumberRadius);
+    QFont font("DejaVu Sans");
+    font.setBold(true);
+    font.setPixelSize(mark.number < 10 ? 16 : 13);
+    d.digits.addText(QPointF(), font, QString::number(mark.number));
+    d.digits.translate(centre - d.digits.boundingRect().center());
   } else {
     d.fill = cursorPath(mark.cursor, placed.arrows).translated(area.center());
     d.halo.addEllipse(d.fill.boundingRect().center(), kGlow, kGlow);
@@ -596,18 +634,26 @@ drawing_t drawingOf(const CShotMarks::placed_t& placed, const QPoint& origin, co
   }
   return d;
 }
-/** @brief Every mark in the one red, a disc see-through; each with the thin light outline. */
-void draw(QPainter& painter, const drawing_t& d, const QString& shape) {
+/** @brief Every mark in the one red, a disc see-through, a frame in its color; each with the thin light outline. */
+void draw(QPainter& painter, const drawing_t& d, const CShotMarks::mark_t& mark) {
+  const QString& shape = shapeOf(mark);
+  const QColor& color = kFrameColors.value(mark.color, kRed);
   if (!d.halo.isEmpty()) {
-    painter.fillPath(d.halo, kDisc);
+    // A frame's band in the frame's color, as see-through as a disc.
+    QColor halo = color;
+    halo.setAlpha(kDisc.alpha());
+    painter.fillPath(d.halo, halo);
   }
   if (!d.stroke.isEmpty()) {
     painter.strokePath(d.stroke, QPen(kLight, kLine + 2 * kOutline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.strokePath(d.stroke, QPen(kRed, kLine, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.strokePath(d.stroke, QPen(color, kLine, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
   }
   if (!d.fill.isEmpty()) {
     painter.strokePath(d.fill, QPen(kLight, 2 * kOutline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.fillPath(d.fill, "disc" == shape ? kDisc : kRed);
+    painter.fillPath(d.fill, "disc" == shape ? kDisc : "number" == shape ? kNumber : color);
+  }
+  if (!d.digits.isEmpty()) {
+    painter.fillPath(d.digits, Qt::white);
   }
   if (!d.detail.isEmpty()) {
     painter.strokePath(d.detail, QPen(kLight, 1.2, Qt::SolidLine, Qt::RoundCap));
@@ -620,14 +666,22 @@ QImage CShotMarks::icon(const QString& kind, qint32 side) {
   image.fill(Qt::transparent);
   placed_t p;
   const qint32 c = side / 2;
-  if ("frame" == kind || "disc" == kind) {
+  if ("frame" == kind || kind.startsWith("frame-")) {
+    p.mark.shape = "frame";
+    p.mark.color = kind.section('-', 1);
+    p.area = QRect(8, 10, side - 16, side - 20);
+  } else if ("disc" == kind) {
     p.mark.shape = kind;
-    p.area = ("frame" == kind) ? QRect(8, 10, side - 16, side - 20) : QRect(c - 2, c - 2, 4, 4);
+    p.area = QRect(c - 2, c - 2, 4, 4);
   } else if ("arrow" == kind) {
     // At a small target top left, from the bottom right.
     p.mark.shape = kind;
     p.area = QRect(2, 2, 6, 6);
     p.mark.tail = QPoint(side - 10, side - 10);
+  } else if ("number" == kind) {
+    p.mark.shape = kind;
+    p.mark.number = 1;
+    p.area = QRect(c, c, 1, 1);
   } else {
     p.mark.shape = "cursor";
     p.mark.cursor = kind;
@@ -643,7 +697,7 @@ QImage CShotMarks::icon(const QString& kind, qint32 side) {
   painter.translate(side / 2.0, side / 2.0);
   painter.scale(scale, scale);
   painter.translate(-d.bounds.center());
-  draw(painter, d, shapeOf(p.mark));
+  draw(painter, d, p.mark);
   return image;
 }
 
@@ -656,6 +710,24 @@ QRect CShotMarks::extent(const QList<placed_t>& placed, const QWidget* w) {
   return all.toAlignedRect();
 }
 
+QPointF CShotMarks::fractionOf(const QRect& area, const QPoint& global) {
+  // Three decimals: a pixel on the largest window, and short in the shot file.
+  const auto fraction = [](qint32 offset, qint32 size) { return qRound(1000.0 * offset / qMax(1, size)) / 1000.0; };
+  return {fraction(global.x() - area.x(), area.width()), fraction(global.y() - area.y(), area.height())};
+}
+
+qint32 CShotMarks::lowestFreeNumber(const QJsonArray& marks) {
+  QSet<qint32> used;
+  for (const QJsonValue& mark : marks) {
+    used << mark["number"].toInt();
+  }
+  qint32 number = 1;
+  while (number < kNumberMax && used.contains(number)) {
+    number++;
+  }
+  return number;
+}
+
 QPoint CShotMarks::snap(const QPoint& tail) {
   if (tail.isNull()) {
     return tail;
@@ -666,11 +738,12 @@ QPoint CShotMarks::snap(const QPoint& tail) {
 }
 
 QString CShotMarks::describe(const mark_t& mark) {
+  const QString& shape = ("number" == mark.shape) ? QString("number %1").arg(mark.number) : shapeOf(mark);
   if (!mark.name.isEmpty()) {
-    return mark.name;
+    return ("number" == mark.shape) ? QString("%1: %2").arg(shape, mark.name) : mark.name;
   }
-  const QString& shape = shapeOf(mark);
-  QString target = ("splitter" == mark.part) ? mark.between.join(" | ") : mark.widget;
+  QString target =
+      ("splitter" == mark.part) ? mark.between.join(" | ") : (QStringList(mark.widget) + mark.group).join(" + ");
   if (target.isEmpty()) {
     target = mark.root.isEmpty() ? "main" : mark.root;
   }
@@ -715,10 +788,18 @@ QString CShotMarks::parse(const QJsonArray& marks, QList<mark_t>& out) {
     const QJsonArray& tail = object["tail"].toArray();
     mark.tail = snap(QPoint(tail.at(0).toInt(), tail.at(1).toInt()));
     mark.cursor = object["cursor"].toString();
+    mark.color = object["color"].toString();
+    mark.number = object["number"].toInt();
+    const QJsonArray& at = object["at"].toArray();
+    mark.at = QPointF(at.at(0).toDouble(), at.at(1).toDouble());
+    const QJsonArray& group = object["group"].toArray();
+    for (const QJsonValue& member : group) {
+      mark.group << member.toString();
+    }
     mark.name = object["name"].toString();
 
     const QString& what = describe(mark);
-    if (!mark.shape.isEmpty() && !QStringList({"frame", "disc", "arrow", "cursor"}).contains(mark.shape)) {
+    if (!mark.shape.isEmpty() && !QStringList({"frame", "disc", "arrow", "cursor", "number"}).contains(mark.shape)) {
       return QString("%1 has the unknown shape %2").arg(what, mark.shape);
     }
     if ("splitter" == mark.part && mark.between.size() != 2) {
@@ -742,8 +823,27 @@ QString CShotMarks::parse(const QJsonArray& marks, QList<mark_t>& out) {
     if ("arrow" == mark.shape && mark.tail.isNull()) {
       return QString("%1 has no tail").arg(what);
     }
+    if ("number" == mark.shape) {
+      if (mark.number < 1 || mark.number > kNumberMax) {
+        return QString("%1 has no number from 1 to %2").arg(what).arg(kNumberMax);
+      }
+      if (2 != at.size() || !at.at(0).isDouble() || !at.at(1).isDouble()) {
+        return QString("%1 does not say where the number goes").arg(what);
+      }
+    } else if (object.contains("number") || object.contains("at")) {
+      return QString("%1 has a number or its place, which only the shape number takes").arg(what);
+    }
     if ("cursor" == mark.shape && !QStringList({"pointer", "hand", "resize"}).contains(mark.cursor)) {
       return QString("%1 has the unknown cursor %2").arg(what, mark.cursor);
+    }
+    if (!mark.color.isEmpty() && !kFrameColors.contains(mark.color)) {
+      return QString("%1 has the unknown color %2").arg(what, mark.color);
+    }
+    if (!mark.color.isEmpty() && "frame" != shapeOf(mark)) {
+      return QString("%1 has a color, which only a frame takes").arg(what);
+    }
+    if (!mark.group.isEmpty() && ("frame" != shapeOf(mark) || !mark.part.isEmpty() || mark.widget.isEmpty())) {
+      return QString("%1 has a group, which only a frame around a widget takes").arg(what);
     }
     if ("resize" == mark.cursor && "splitter" != mark.part) {
       return QString("%1 is a resize cursor on something that is no splitter").arg(what);
@@ -859,10 +959,16 @@ QString CShotMarks::paint(QImage& image, const QList<placed_t>& placed, const QW
 
   QPainter painter(&image);
   painter.setRenderHint(QPainter::Antialiasing);
-  for (qsizetype i = 0; i < drawings.size(); i++) {
-    const drawing_t& d = drawings.at(i);
-    draw(painter, d, shapeOf(placed.at(i).mark));
-    if (nullptr != drawn) {
+  // Numbers last: a frame placed later must not cover them.
+  for (const bool numbers : {false, true}) {
+    for (qsizetype i = 0; i < drawings.size(); i++) {
+      if (numbers == ("number" == placed.at(i).mark.shape)) {
+        draw(painter, drawings.at(i), placed.at(i).mark);
+      }
+    }
+  }
+  if (nullptr != drawn) {
+    for (const drawing_t& d : std::as_const(drawings)) {
       *drawn << d.bounds.toAlignedRect();
     }
   }

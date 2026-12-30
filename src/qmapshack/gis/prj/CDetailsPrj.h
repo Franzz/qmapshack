@@ -22,6 +22,7 @@
 #include <QWidget>
 
 #include "gis/trk/CGisItemTrk.h"
+#include "plot/CPlotSetup.h"
 #include "ui_IDetailsPrj.h"
 
 class CDetailsPrj;
@@ -35,6 +36,21 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
  public:
   CDetailsPrj(IGisProject& prj, QWidget* parent);
   virtual ~CDetailsPrj();
+
+  /** @brief A named selection of parts */
+  struct setup_t {
+    /// stored in the project
+    qint32 id;
+    QString name;
+    QString parts;
+  };
+
+  /** @return the built-in setups with their changes, then the user's */
+  static QList<setup_t> allSetups();
+  /** @return the id of the setup stored in the project; the setup can have been deleted */
+  static qint32 setupIdOf(const IGisProject& prj);
+  /** @brief Show the setup with this id and store it in the project */
+  void selectSetup(qint32 id);
 
   void updateData() override;
   void setMouseFocus(const CTrackData::trkpt_t* pt) override {}
@@ -50,6 +66,7 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
  private slots:
   void slotLinkActivated(const QUrl& url);
   void slotPrint();
+  void slotSavePdf();
   void slotReadOnly(bool on);
   void slotPartsChanged();
   void slotSelectSetup(int idx);
@@ -61,6 +78,8 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
   void slotSetupGui();
 
  private:
+  /** @brief Draw the maps for paper and print the page, see CDiaryView::printPage() */
+  void print(const QSharedPointer<QPrinter>& printer, bool isPageless);
   /** @param what  the path of the link: name, keywords, description or links */
   void editProject(const QString& what);
   /** @param what  the path of the link: description, comment, links or edit for all details */
@@ -70,14 +89,6 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
   struct part_t {
     QString id;
     QWidget* widget;
-  };
-
-  /** @brief A named selection of parts */
-  struct setup_t {
-    /// stored in the project
-    qint32 id;
-    QString name;
-    QString parts;
   };
 
   /** @brief The built-in setups with their default parts */
@@ -92,20 +103,20 @@ class CDetailsPrj : public QWidget, public INotifyTrk, private Ui::IDetailsPrj {
   /** @brief Save a new or changed setup and select it */
   void saveSetup(const setup_t& setup);
   /** @brief Fill the combo box and select the setup with the id */
-  void listSetups(qint32 id);
+  void fillSetupCombo(qint32 id);
   /** @brief Mark the selected setup if the selection of parts differs */
   void markSetup();
   const setup_t& currentSetup() const { return setups[comboSetup->currentIndex()]; }
   bool isUserSetup() const;
   /** @brief True if the switches differ from the selected setup */
   bool isSetupChanged() const;
-  /** @brief The setup stored in the project */
-  qint32 projectSetup() const;
   void storeSetup();
   /** @return an empty string if cancelled or if a fixed setup has the name */
   QString askSetupName(const QString& title);
   QString selectedParts() const;
   void selectParts(const QString& ids);
+  /** @return how the profile of a track shows the activities with the parts @p ids; Fill without an id */
+  static CPlotSetup::Activities profileActivities(const QStringList& ids);
   /** @brief Waypoints are only found along the tracks with the correlation */
   void askForCorrelation();
 

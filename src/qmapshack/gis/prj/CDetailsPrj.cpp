@@ -50,6 +50,10 @@ constexpr qint32 kTrackSummary = -1;
 constexpr qint32 kGeocaches = -2;
 // all ids of user setups are below
 constexpr qint32 kMaxUserSetup = -0x40000000;
+
+// how the profile of a track shows the activities, see diary.js; none of them is Fill, as in setups saved by V1.23
+constexpr char kProfileNone[] = "tracks.profile.none";
+constexpr char kProfileLine[] = "tracks.profile.line";
 }  // namespace
 
 CDetailsPrj::CDetailsPrj(IGisProject& prj, QWidget* parent)
@@ -76,6 +80,7 @@ CDetailsPrj::CDetailsPrj(IGisProject& prj, QWidget* parent)
     slotSetupGui();
   });
   connect(toolPrint, &QToolButton::clicked, this, &CDetailsPrj::slotPrint);
+  connect(toolPdf, &QToolButton::clicked, this, &CDetailsPrj::slotSavePdf);
   connect(toolReadOnly, &QToolButton::clicked, this, &CDetailsPrj::slotReadOnly);
 
   lineFilter->addAction(actionClearFilter, QLineEdit::TrailingPosition);
@@ -115,7 +120,11 @@ CDetailsPrj::CDetailsPrj(IGisProject& prj, QWidget* parent)
            {"areas.facts", checkAreaFacts},
            {"areas.texts", checkAreaTexts}};
 
-  listSetups(projectSetup());
+  // in the order of CPlotSetup::Activities
+  comboTrkProfile->addItems({tr("None"), tr("Line on the x axis"), tr("Fill")});
+  connect(comboTrkProfile, &QComboBox::activated, this, &CDetailsPrj::slotPartsChanged);
+
+  fillSetupCombo(setupIdOf(prj));
   selectParts(currentSetup().parts);
   markSetup();
   for (const part_t& part : std::as_const(parts)) {
@@ -179,7 +188,7 @@ void CDetailsPrj::showEvent(QShowEvent* e) {
   QWidget::showEvent(e);
   // another page may have changed the setups
   const bool wasChanged = isSetupChanged();
-  listSetups(currentSetup().id);
+  fillSetupCombo(currentSetup().id);
   if (!wasChanged && isSetupChanged()) {
     selectParts(currentSetup().parts);
     markSetup();
@@ -233,7 +242,7 @@ void CDetailsPrj::slotSetupGui() {
     setWindowTitle(prj.getName());
     const bool isReadOnly = prj.isOnDevice() || toolReadOnly->isChecked();
     tiles->discard();
-    diary->setData(CDiaryData::build(prj, isReadOnly));
+    diary->setData(CDiaryData::build(prj, isReadOnly, palette()));
 
     QTabWidget* tabWidget = dynamic_cast<QTabWidget*>(parentWidget() ? parentWidget()->parentWidget() : nullptr);
     if (tabWidget) {
@@ -333,8 +342,35 @@ void CDetailsPrj::slotPrint() {
   if (dialog.exec() != QDialog::Accepted) {
     return;
   }
+  print(printer, false);
+}
 
+void CDetailsPrj::slotSavePdf() {
+  SETTINGS;
+  const QString& path = cfg.value("Paths/lastPdfPath", QDir::homePath()).toString();
+  // the dialog adds the suffix before it asks to overwrite
+  QFileDialog dialog(this, tr("Save as PDF..."), QDir(path).filePath(prj.getName() + ".pdf"), tr("PDF file (*.pdf)"));
+  dialog.setAcceptMode(QFileDialog::AcceptSave);
+  dialog.setDefaultSuffix("pdf");
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  const QString& filename = dialog.selectedFiles().value(0);
+  cfg.setValue("Paths/lastPdfPath", QFileInfo(filename).absolutePath());
+
+  // the width of the page and the margins; the height follows the page
+  auto printer = QSharedPointer<QPrinter>::create();
+  printer->setPageSize(QPageSize(QPageSize::A4));
+  printer->setPageMargins(QMarginsF(kPrintMarginMm, kPrintMarginMm, kPrintMarginMm, kPrintMarginMm),
+                          QPageLayout::Millimeter);
+  printer->setOutputFormat(QPrinter::PdfFormat);
+  printer->setOutputFileName(filename);
+  print(printer, true);
+}
+
+void CDetailsPrj::print(const QSharedPointer<QPrinter>& printer, bool isPageless) {
   toolPrint->setEnabled(false);
+  toolPdf->setEnabled(false);
 
   // modal, the page must not change until it is printed
   QProgressDialog* progress = new QProgressDialog(tr("Drawing maps..."), tr("Cancel"), 0, 0, this);
@@ -347,27 +383,29 @@ void CDetailsPrj::slotPrint() {
   connect(progress, &QObject::destroyed, diary, [this]() {
     diary->stopPrinting();
     toolPrint->setEnabled(true);
+    toolPdf->setEnabled(true);
   });
   connect(
       tiles, &CDiaryTiles::sigTile, progress, [progress]() { progress->setValue(progress->value() + 1); },
       Qt::QueuedConnection);
 
-  connect(diary, &CDiaryView::sigPrintTilesNeeded, progress, [this, progress, printer](const QStringList& keys) {
-    progress->setMaximum(keys.size());
-    progress->setValue(0);
-    connect(
-        tiles, &CDiaryTiles::sigFinished, progress,
-        [this, progress, printer]() {
-          progress->setLabelText(tr("Printing..."));
-          // closing the dialog only hides it from here on
-          disconnect(progress, &QProgressDialog::canceled, nullptr, nullptr);
-          progress->setCancelButton(nullptr);
-          progress->setRange(0, 0);
-          diary->printPage(printer);
-        },
-        Qt::SingleShotConnection);
-    tiles->slotDraw(keys);
-  });
+  connect(diary, &CDiaryView::sigPrintTilesNeeded, progress,
+          [this, progress, printer, isPageless](const QStringList& keys) {
+            progress->setMaximum(keys.size());
+            progress->setValue(0);
+            connect(
+                tiles, &CDiaryTiles::sigFinished, progress,
+                [this, progress, printer, isPageless]() {
+                  progress->setLabelText(tr("Printing..."));
+                  // closing the dialog only hides it from here on
+                  disconnect(progress, &QProgressDialog::canceled, nullptr, nullptr);
+                  progress->setCancelButton(nullptr);
+                  progress->setRange(0, 0);
+                  diary->printPage(printer, isPageless);
+                },
+                Qt::SingleShotConnection);
+            tiles->slotDraw(keys);
+          });
   // queued, as the message must not run inside a call of the page
   connect(
       diary, &CDiaryView::sigPrinted, progress,
@@ -402,6 +440,16 @@ QString CDetailsPrj::selectedParts() const {
       ids << part.id;
     }
   }
+  switch (CPlotSetup::Activities(comboTrkProfile->currentIndex())) {
+    case CPlotSetup::Activities::eNone:
+      ids << kProfileNone;
+      break;
+    case CPlotSetup::Activities::eLine:
+      ids << kProfileLine;
+      break;
+    case CPlotSetup::Activities::eFill:
+      break;
+  }
   return ids.join(' ');
 }
 
@@ -410,7 +458,15 @@ void CDetailsPrj::selectParts(const QString& ids) {
   for (const part_t& part : std::as_const(parts)) {
     part.widget->setProperty("checked", list.contains(part.id));
   }
+  comboTrkProfile->setCurrentIndex(qint32(profileActivities(list)));
   diary->setParts(list);
+}
+
+CPlotSetup::Activities CDetailsPrj::profileActivities(const QStringList& ids) {
+  if (ids.contains(kProfileNone)) {
+    return CPlotSetup::Activities::eNone;
+  }
+  return ids.contains(kProfileLine) ? CPlotSetup::Activities::eLine : CPlotSetup::Activities::eFill;
 }
 
 void CDetailsPrj::slotPartsChanged() {
@@ -422,28 +478,31 @@ bool CDetailsPrj::isUserSetup() const { return currentSetup().id < kMaxUserSetup
 
 bool CDetailsPrj::isSetupChanged() const {
   const QStringList& ids = currentSetup().parts.split(' ');
-  return std::any_of(parts.cbegin(), parts.cend(), [&ids](const part_t& part) {
-    return part.widget->property("checked").toBool() != ids.contains(part.id);
-  });
+  return comboTrkProfile->currentIndex() != qint32(profileActivities(ids)) ||
+         std::any_of(parts.cbegin(), parts.cend(), [&ids](const part_t& part) {
+           return part.widget->property("checked").toBool() != ids.contains(part.id);
+         });
 }
 
 // 2 and 3 are old modes of the roadbook
-qint32 CDetailsPrj::projectSetup() const { return qMin(prj.getDetailsSetup(), kRoadbook); }
+qint32 CDetailsPrj::setupIdOf(const IGisProject& prj) { return qMin(prj.getDetailsSetup(), kRoadbook); }
 
 void CDetailsPrj::storeSetup() {
   // an old mode of the roadbook is not a change
-  if (currentSetup().id != projectSetup()) {
+  if (currentSetup().id != setupIdOf(prj)) {
     prj.setDetailsSetup(currentSetup().id);
   }
 }
 
 QList<CDetailsPrj::setup_t> CDetailsPrj::fixedSetups() {
   return {{kDiary, tr("Diary"),
-           "totals activities tracks tracks.activities tracks.facts tracks.texts tracks.waypoints "
+           "totals activities tracks tracks.activities tracks.facts tracks.texts tracks.waypoints tracks.profile.line "
            "waypoints waypoints.facts waypoints.texts routes routes.facts routes.texts areas areas.facts areas.texts"},
-          {kTrackSummary, tr("Track summary"), "totals activities tracks tracks.activities tracks.facts tracks.texts"},
-          {kRoadbook, tr("Roadbook"), "tracks tracks.facts tracks.texts tracks.roadbook"},
-          {kGeocaches, tr("Geocaches"), "waypoints waypoints.facts waypoints.texts waypoints.geocache"}};
+          {kTrackSummary, tr("Track summary"),
+           "totals activities tracks tracks.activities tracks.facts tracks.texts tracks.profile.line"},
+          {kRoadbook, tr("Roadbook"), "tracks tracks.facts tracks.texts tracks.roadbook tracks.profile.line"},
+          {kGeocaches, tr("Geocaches"),
+           "waypoints waypoints.facts waypoints.texts waypoints.geocache tracks.profile.line"}};
 }
 
 CDetailsPrj::setup_t CDetailsPrj::userSetup(const QString& name, const QString& parts) {
@@ -476,13 +535,17 @@ void CDetailsPrj::saveUserSetups(const QList<setup_t>& setups) {
   cfg.endArray();
 }
 
-void CDetailsPrj::listSetups(qint32 id) {
-  setups = fixedSetups();
+QList<CDetailsPrj::setup_t> CDetailsPrj::allSetups() {
+  QList<setup_t> setups = fixedSetups();
   SETTINGS;
   for (setup_t& setup : setups) {
     setup.parts = cfg.value(QString(kKeyFixedSetup).arg(setup.id), setup.parts).toString();
   }
-  setups += loadUserSetups();
+  return setups + loadUserSetups();
+}
+
+void CDetailsPrj::fillSetupCombo(qint32 id) {
+  setups = allSetups();
   comboSetup->clear();
   for (const setup_t& setup : std::as_const(setups)) {
     comboSetup->addItem(setup.name, setup.id);
@@ -503,6 +566,11 @@ void CDetailsPrj::markSetup() {
   pushResetSetup->setVisible(!isUserSetup());
   SETTINGS;
   pushResetSetup->setEnabled(isSetupChanged() || cfg.contains(QString(kKeyFixedSetup).arg(currentSetup().id)));
+}
+
+void CDetailsPrj::selectSetup(qint32 id) {
+  fillSetupCombo(id);
+  slotSelectSetup(comboSetup->currentIndex());
 }
 
 void CDetailsPrj::slotSelectSetup(int idx) {
@@ -543,7 +611,7 @@ void CDetailsPrj::saveSetup(const setup_t& setup) {
     SETTINGS;
     cfg.setValue(QString(kKeyFixedSetup).arg(setup.id), setup.parts);
   }
-  listSetups(setup.id);
+  fillSetupCombo(setup.id);
   storeSetup();
 }
 
@@ -585,7 +653,7 @@ void CDetailsPrj::slotRenameSetup() {
   }
   saveUserSetups(userSetups);
   // a new name is a new id: other projects with this setup show the first one
-  listSetups(userSetup(name, {}).id);
+  fillSetupCombo(userSetup(name, {}).id);
   storeSetup();
 }
 
@@ -598,8 +666,7 @@ void CDetailsPrj::slotDeleteSetup() {
   QList<setup_t> userSetups = loadUserSetups();
   userSetups.removeIf([id](const setup_t& setup) { return setup.id == id; });
   saveUserSetups(userSetups);
-  listSetups(kDiary);
-  slotSelectSetup(comboSetup->currentIndex());
+  selectSetup(kDiary);
 }
 
 void CDetailsPrj::slotResetSetup() {
@@ -611,8 +678,7 @@ void CDetailsPrj::slotResetSetup() {
   }
   SETTINGS;
   cfg.remove(QString(kKeyFixedSetup).arg(id));
-  listSetups(id);
-  slotSelectSetup(comboSetup->currentIndex());
+  selectSetup(id);
 }
 
 void CDetailsPrj::askForCorrelation() {
@@ -622,8 +688,17 @@ void CDetailsPrj::askForCorrelation() {
   const QString& msg =
       tr("The roadbook needs the correlation of tracks and waypoints, which is switched off for this project. Do you "
          "want to switch it on again?");
-  if (QMessageBox::question(this, tr("Correlation..."), msg, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) ==
-      QMessageBox::Yes) {
+  // a reload of the project deletes this and the dialog with it: no dialog on the stack
+  const QPointer<QMessageBox> dlg = new QMessageBox(QMessageBox::Question, tr("Correlation..."),
+                                                    QString("<h3>%1</h3>").arg(prj.getName().toHtmlEscaped()) + msg,
+                                                    QMessageBox::Yes | QMessageBox::No, this);
+  dlg->setDefaultButton(QMessageBox::Yes);
+  const bool isYes = dlg->exec() == QMessageBox::Yes;
+  if (dlg.isNull()) {
+    return;
+  }
+  delete dlg;
+  if (isYes) {
     prj.switchOnCorrelation();
     prj.setChanged();
     slotSetupGui();

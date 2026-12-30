@@ -251,11 +251,17 @@ CShotDocPanel::CShotDocPanel(const QString& page, const QString& sizeFile, QWidg
   };
   const QList<marker_t> kinds = {
       {"frame", "Frame", "a red rectangle around a button, a list, a field, a docker or a tab."},
+      {"frame-yellow", "Frame", "a yellow rectangle, to set a group apart from the red frames."},
+      {"frame-blue", "Frame", "a blue rectangle, to set a second group apart."},
       {"disc", "Disc", "a red spot on something small: a slider's knob, the arrow that opens a list entry."},
       {"arrow", "Arrow", "a red arrow pointing at anything; then click where it starts. It runs in steps of 45°."},
       {"pointer", "Pointer", "a red mouse pointer where to click, also on a place on the map."},
       {"hand", "Hand", "a red pointing hand on what to drag."},
       {"resize", "Resize", "a red double arrow on the separator between two dockers, which can be dragged."},
+      {"number", "Number",
+       "a red number the page's text refers to; then click where it goes. The lowest free one is taken; double-click "
+       "it in "
+       "the list below to change it."},
   };
   for (const auto& [kind, text, hint] : kinds) {
     QToolButton* button =
@@ -306,6 +312,8 @@ CShotDocPanel::CShotDocPanel(const QString& page, const QString& sizeFile, QWidg
   imageLayout->addWidget(marks);
   connect(marks, &QTreeWidget::currentItemChanged, this,
           [this]() { removeMarkButton->setEnabled(nullptr != marks->currentItem()); });
+  connect(marks, &QTreeWidget::itemDoubleClicked, this,
+          [this](QTreeWidgetItem* item) { emit markDoubleClicked(marks->indexOfTopLevelItem(item)); });
   connect(removeMarkButton, &QToolButton::clicked, this, [this]() {
     if (const qint32 index = marks->indexOfTopLevelItem(marks->currentItem()); index >= 0) {
       emit removeMarkClicked(index);
