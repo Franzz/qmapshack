@@ -13,12 +13,21 @@ OutFile "${PROJECT_ROOT}\${INSTALLER_NAME}"
 InstallDir "$PROGRAMFILES64\${APP_NAME}"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
+ManifestDPIAware true
+InstProgressFlags smooth
 
 !define MUI_ICON "${PROJECT_ROOT}\msvc_64\QMapShack.ico"
 !define MUI_UNICON "${PROJECT_ROOT}\msvc_64\QMapShack.ico"
 !define MUI_ABORTWARNING
+; Side artwork is cropped from src/qmapshack/pics/splash.png.
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${PROJECT_ROOT}\msvc_64\installer\QMapShackInstallerSidebar.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${PROJECT_ROOT}\msvc_64\installer\QMapShackInstallerSidebar.bmp"
+!define MUI_WELCOMEPAGE_TITLE "Welcome to QMapShack"
+!define MUI_WELCOMEPAGE_TEXT "Set up QMapShack to explore maps, work with GPS data, and plan routes.$\r$\n$\r$\nThis wizard will guide you through installation."
+!define MUI_FINISHPAGE_TITLE "QMapShack is ready"
+!define MUI_FINISHPAGE_TEXT "Installation is complete. You can launch QMapShack now or open it later from the Start menu."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\qmapshack.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Launch QMapShack"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch QMapShack now"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${PROJECT_ROOT}\LICENSE"

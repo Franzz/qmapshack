@@ -5,7 +5,7 @@ on:
     branches: [build]
   # Scheduled workflows run only on the default branch; use build as the fork default.
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       rebuild:
