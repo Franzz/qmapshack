@@ -78,6 +78,7 @@ rem Copy Routino files ----------------------------------------------
 copy %QMSI_ROUT_PATH%\lib\routino.dll
 copy %QMSI_ROUT_PATH%\bin\planetsplitter.exe
 copy %QMSI_MGW6_PATH%\libwinpthread-1.dll
+copy %QMSI_MGW6_PATH%\libz-1.dll
 copy %QMSI_MGW6_PATH%\zlib1.dll
 xcopy %QMSI_ROUT_PATH%\xml routino-xml /s /i
 

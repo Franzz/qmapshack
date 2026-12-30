@@ -43,7 +43,7 @@ QMS depends on the 3rd party software listed below:
 
  7.) mingw-w64 compiler, https://www.mingw-w64.org
      The mingw-w64 compiler is used to compile the Routino library and build the Routino binaries.
-     The resulting binaries depend on mingw-w64 runtime libraries libwinpthread-1.dll and zlib1.dll
+     The resulting binaries depend on mingw-w64 runtime libraries libwinpthread-1.dll and libz-1.dll
      which are also included in this installation.
 
  8.) MySql/MariaDB

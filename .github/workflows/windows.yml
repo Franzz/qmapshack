@@ -61,6 +61,7 @@ jobs:
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
       MASTER_SHA: ${{ needs.prepare.outputs.master_sha }}
       BUILD_SHA: ${{ needs.prepare.outputs.build_sha }}
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v6
         with:
@@ -112,7 +113,7 @@ jobs:
           cp routino-src/xml/routino-profiles.xml     routino/xml/profiles.xml
           cp routino-src/xml/routino-tagging.xml      routino/xml/tagging.xml
           cp routino-src/xml/routino-translations.xml routino/xml/translations.xml
-          cp /mingw64/bin/libgcc_s_seh-1.dll /mingw64/bin/libwinpthread-1.dll /mingw64/bin/zlib1.dll routino/bin/
+          cp /mingw64/bin/libgcc_s_seh-1.dll /mingw64/bin/libwinpthread-1.dll /mingw64/bin/libz-1.dll /mingw64/bin/zlib1.dll routino/bin/
 
       # ------------------------------------------------------------------
       # Toolchain: MSVC, Qt
